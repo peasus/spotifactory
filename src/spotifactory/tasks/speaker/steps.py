@@ -11,11 +11,29 @@ from spotifactory.tasks.base import (
 )
 
 
+def _bluetooth_speaker_name() -> str | None:
+    """Name of the Bluetooth speaker the box is connected to, if any."""
+    try:
+        from spotifactory.hardware import bluetooth
+        for dev in bluetooth.paired_devices():
+            if dev.get("connected") and dev.get("audio"):
+                return dev.get("name")
+    except Exception as e:
+        print(f"[speaker] Bluetooth lookup failed: {e}", flush=True)
+    return None
+
+
+def _is_box(d: dict) -> bool:
+    """The box's own player (Raspotify), which plays over Bluetooth."""
+    return (d.get("name") or "").lower().startswith("spotifactory")
+
+
 def _devices_menu(devices: list[dict]):
     from spotifactory.menu.definitions import ItemDef, MenuDef
+    bt_name = _bluetooth_speaker_name() if any(_is_box(d) for d in devices) else None
     items = [
         ItemDef(
-            label=_device_label(d),
+            label=_device_label(d, bt_name),
             action="confirm",
             data=d,
         )
@@ -25,8 +43,12 @@ def _devices_menu(devices: list[dict]):
     return MenuDef("Choose Speaker", items, visible_rows=4)
 
 
-def _device_label(d: dict) -> str:
+def _device_label(d: dict, bt_name: str | None = None) -> str:
+    """The box's own entry says where it plays: "Spotifactory (Sonos Move)"
+    with a Bluetooth speaker connected, "Spotifactory (Bluetooth)" without."""
     name = d.get("name", "Unknown")
+    if _is_box(d):
+        name = f"{name} ({bt_name or 'Bluetooth'})"
     return f"{name} *" if d.get("is_active") else name
 
 
