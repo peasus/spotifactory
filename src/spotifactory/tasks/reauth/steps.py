@@ -96,7 +96,9 @@ class PlayerLoginStep(Step):
     without a phone ever finding the box on the wifi (player_login.py).
 
     Shows a QR code for spotify.com/pair with the code in it, and the code
-    itself to type. Skipped when the player already has a saved login. A box
+    itself to type. Skipped, with a note on screen, when the player already
+    has a saved login for the account the box's app uses; a login for another
+    account is replaced. A box
     whose librespot is too old to pair asks for the Spotify app instead, as
     before. Back skips it.
     """
@@ -128,7 +130,12 @@ class PlayerLoginStep(Step):
     def run(self, ctx: TaskContext) -> StepOutcome:
         from spotifactory import player_login
         if player_login.has_login():
-            return Done()
+            if not player_login.other_account(_app_account()):
+                self.show_for("Box player ready", 2.0)
+                return Done()
+            print(f"[player-login] player is signed in as {player_login.login_user()!r}, "
+                  "not the box's Spotify account: pairing again", flush=True)
+            self.status = "Box player: other acct"
         if not player_login.can_pair():
             return self._ask_for_app()
         self.status = "Getting a code..."
@@ -149,6 +156,16 @@ class PlayerLoginStep(Step):
         self.detail = "< when done"
         self._cancel.wait(timeout=30.0)
         return Done()
+
+
+def _app_account() -> str | None:
+    """The Spotify account id the box's app is signed in to, if it can tell."""
+    try:
+        from spotifactory.spotify import get_client
+        return (get_client().me() or {}).get("id")
+    except Exception as e:
+        print(f"[player-login] can't read the app's account: {e}", flush=True)
+        return None
 
 
 ZeroconfPromptStep = PlayerLoginStep       # older name, used by the setup tasks

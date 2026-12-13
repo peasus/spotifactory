@@ -64,7 +64,34 @@ def test_login_step_is_skipped_when_the_player_has_a_login(tmp_path, monkeypatch
     cache.mkdir()
     (cache / "credentials.json").write_text("{}")
     monkeypatch.setattr(player_login, "CACHE_DIR", str(cache))
-    with patch.object(player_login, "pair") as pair:
+    with patch.object(player_login, "pair") as pair, \
+         patch("spotifactory.tasks.reauth.steps._app_account", return_value="nick"):
         assert isinstance(PlayerLoginStep().run(TaskContext()), Done)
     pair.assert_not_called()
     assert os.path.exists(cache / "credentials.json")
+
+
+def test_login_for_another_account_is_paired_again(tmp_path, monkeypatch):
+    from spotifactory import player_login
+    from spotifactory.tasks.base import TaskContext
+    from spotifactory.tasks.reauth.steps import PlayerLoginStep
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "credentials.json").write_text('{"username": "joe"}')
+    monkeypatch.setattr(player_login, "CACHE_DIR", str(cache))
+    with patch.object(player_login, "_binary", return_value=_fake(tmp_path)), \
+         patch.object(player_login, "can_pair", return_value=True), \
+         patch("spotifactory.services.restart_raspotify"), \
+         patch("spotifactory.tasks.reauth.steps._app_account", return_value="nick"):
+        PlayerLoginStep().run(TaskContext())
+    assert (cache / "credentials.json").read_text().strip() == '{"auth_type":1}'
+
+
+def test_same_account_or_unknown_is_not_other():
+    from spotifactory import player_login
+    with patch.object(player_login, "login_user", return_value="Nick"):
+        assert not player_login.other_account("nick")
+        assert not player_login.other_account(None)
+        assert player_login.other_account("joe")
+    with patch.object(player_login, "login_user", return_value=None):
+        assert not player_login.other_account("joe")

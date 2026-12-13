@@ -18,6 +18,7 @@ zeroconf as before.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -50,6 +51,25 @@ def has_login() -> bool:
     return os.path.exists(os.path.join(_cache(), "credentials.json"))
 
 
+def login_user() -> str | None:
+    """The Spotify username librespot's saved login belongs to, if readable."""
+    try:
+        with open(os.path.join(_cache(), "credentials.json")) as f:
+            user = json.load(f).get("username")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return str(user) if user else None
+
+
+def other_account(account_id: str | None) -> bool:
+    """The player is signed in, but to a different Spotify account than
+    `account_id` (the one the box's app controls). Then the app can't see
+    the box as a speaker, and network speakers get no audio. False when
+    either side is unknown."""
+    user = login_user()
+    return bool(user and account_id) and user.lower() != str(account_id).lower()
+
+
 def can_pair() -> bool:
     """This box's librespot knows the pairing-code sign in."""
     binary = _binary()
@@ -76,6 +96,7 @@ def pair(on_code: Callable[[str, str], None], cancelled: Callable[[], bool],
     if not binary:
         return False
     os.makedirs(_cache(), exist_ok=True)
+    os.makedirs(_pairing_cache(), exist_ok=True)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and not cancelled():
         if _pair_once(binary, on_code, cancelled, min(CODE_SECS, deadline - time.monotonic())):
@@ -84,12 +105,23 @@ def pair(on_code: Callable[[str, str], None], cancelled: Callable[[], bool],
     return False
 
 
+def _pairing_cache() -> str:
+    return _cache().rstrip("/") + "-pairing"
+
+
 def _pair_once(binary: str, on_code, cancelled, secs: float) -> bool:
     # Its own name, no discovery and no audio: the box's real player keeps
-    # running meanwhile, and only the login lands in the shared cache folder.
+    # running meanwhile. It pairs in a folder of its own, so a saved login
+    # (maybe someone else's account) doesn't sign it straight in instead of
+    # asking for a code; the new login replaces the old one once approved.
+    temp = _pairing_cache()
+    try:
+        os.remove(os.path.join(temp, "credentials.json"))
+    except OSError:
+        pass
     proc = subprocess.Popen(
         [binary, "--enable-device-auth", "--disable-discovery",
-         "--name", "Spotifactory setup", "--system-cache", _cache(),
+         "--name", "Spotifactory setup", "--system-cache", temp,
          "--disable-audio-cache", "--backend", "pipe", "--device", "/dev/null"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     state = {"url": "", "done": False}
@@ -122,6 +154,9 @@ def _pair_once(binary: str, on_code, cancelled, secs: float) -> bool:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
-    ok = state["done"] and has_login()
+    new = os.path.join(temp, "credentials.json")
+    ok = state["done"] and os.path.exists(new)
+    if ok:
+        os.replace(new, os.path.join(_cache(), "credentials.json"))
     print(f"[player-login] {'signed in' if ok else 'not signed in'}", flush=True)
     return ok
