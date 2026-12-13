@@ -98,7 +98,9 @@ class PlayerLoginStep(Step):
     Shows a QR code for spotify.com/pair with the code in it, and the code
     itself to type. Always shown, even when the player already has a saved
     login: that login may be for another Spotify account than the app's, and
-    skipping it hid that. Back keeps the old login. A box
+    skipping it hid that. The screen says so ("Replaces: <account>"), and the
+    old login is only swapped out once the new code is approved: Back, or a
+    code that runs out, leaves it as it was. A box
     whose librespot is too old to pair asks for the Spotify app instead, as
     before. Back skips it.
     """
@@ -113,6 +115,7 @@ class PlayerLoginStep(Step):
         self.text_lines: list[str] = []
         self.artist: str = ""
         self.detail: str = ""
+        self._replaces: str = ""
 
     def cancel(self) -> None:
         self._cancel.set()
@@ -124,13 +127,16 @@ class PlayerLoginStep(Step):
         self.session_url = url
         self.qr_lines = ["Scan so box", "can play", code or "Spotify"]
         self.text_lines = ["Let this box play:", "spotify.com/pair",
-                           f"Code: {code}" if code else "", "", "< Skip  > QR Code"]
+                           f"Code: {code}" if code else "", self._replaces,
+                           "< Skip  > QR Code"]
         self.qr_image = _make_qr(url)
 
     def run(self, ctx: TaskContext) -> StepOutcome:
         from spotifactory import player_login
         if not player_login.can_pair():
             return self._ask_for_app()
+        old = player_login.login_user() or ("saved login" if player_login.has_login() else "")
+        self._replaces = f"Replaces: {old}"[:21] if old else ""
         self.status = "Getting a code..."
         ok = player_login.pair(self._show_code, self._cancel.is_set)
         self.qr_image = None

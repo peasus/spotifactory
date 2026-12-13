@@ -18,6 +18,7 @@ zeroconf as before.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -48,6 +49,16 @@ def _binary() -> str | None:
 def has_login() -> bool:
     """librespot has a saved login of its own."""
     return os.path.exists(os.path.join(_cache(), "credentials.json"))
+
+
+def login_user() -> str | None:
+    """The Spotify username of the player's saved login, if it has one."""
+    try:
+        with open(os.path.join(_cache(), "credentials.json")) as f:
+            user = json.load(f).get("username")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return str(user) if user else None
 
 
 def can_pair() -> bool:

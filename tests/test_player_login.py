@@ -66,12 +66,13 @@ def test_login_step_pairs_again_even_with_a_saved_login(tmp_path, monkeypatch):
     monkeypatch.setattr(player_login, "CACHE_DIR", str(cache))
     codes = []
     step = PlayerLoginStep()
-    step._show_code = lambda url, code: codes.append(code)
+    show = step._show_code
+    step._show_code = lambda url, code: (show(url, code), codes.append(step.text_lines[3]))
     with patch.object(player_login, "_binary", return_value=_fake(tmp_path)), \
          patch.object(player_login, "can_pair", return_value=True), \
          patch("spotifactory.services.restart_raspotify"):
         step.run(TaskContext())
-    assert codes == ["TV2URE"]
+    assert codes == ["Replaces: joe"]
     assert (cache / "credentials.json").read_text().strip() == '{"auth_type":1}'
 
 
