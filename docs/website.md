@@ -15,8 +15,8 @@ WiFi setup page.
 ## Setup guide and sheet
 
 `site/setup.html` walks through the box's buttons, the **Spotifactory** setup
-WiFi, the two Spotify QR codes (Connect Spotify, then the spotify.com/pair
-code for the box's player), pairing the printer and a speaker, the first
+WiFi, the Spotify QR code (Connect Spotify, then the speaker key on the
+same page and picking the box in the Spotify app), pairing the printer and a speaker, the first
 photo, and troubleshooting. Its screen images (`site/img/setup-*.png`) are
 drawn with the app's own render code, with the Spotify QR codes scrambled so
 they don't open dead links; redo them if those screens change.

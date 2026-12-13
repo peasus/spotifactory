@@ -41,7 +41,8 @@ class QRAuthStep(Step):
     def run(self, ctx: TaskContext) -> StepOutcome:
         from spotipy.oauth2 import SpotifyPKCE
         from spotifactory.spotify import SCOPES
-        from spotifactory.auth_server import _poll_for_code, _post_register
+        from spotifactory import player_login
+        from spotifactory.auth_server import _poll_for_code, _post_register, new_key_request
 
         self.status = "Preparing..."
         relay_url = os.environ["RELAY_URL"].rstrip("/")
@@ -54,8 +55,10 @@ class QRAuthStep(Step):
             open_browser=False,
         )
         authorize_url = auth.get_authorize_url(state=session_id)
+        # The same page then asks for the speaker's API key (SpeakerKeyStep).
+        key = new_key_request(player_login.has_key()) if player_login.installed() else None
         try:
-            _post_register(relay_url, session_id, authorize_url)
+            _post_register(relay_url, session_id, authorize_url, key=key)
         except OSError as e:  # URLError, DNS, timeouts: relay unreachable
             print(f"[reauth] can't reach login relay {relay_url!r}: {e}", flush=True)
             self.show_for("Can't reach login", 3.0)
@@ -87,28 +90,29 @@ class QRAuthStep(Step):
         from spotifactory.spotify import _set_client
         _set_client(_spotipy.Spotify(auth_manager=auth))
 
+        if key:
+            ctx.data["key_session"] = (relay_url, session_id, key["secret"])
         self.show_for("Spotify connected!", 2.0)
         return Continue()
 
 
-class PlayerLoginStep(Step):
-    """Signs the box's own player (Raspotify) in to Spotify, so tags play
-    without a phone ever finding the box on the wifi (player_login.py).
+class SpeakerKeyStep(Step):
+    """Gets the box's Soloist API key (player_login.py) from the setup page.
 
-    Shows a QR code for spotify.com/pair with the code in it, and the code
-    itself to type. Skipped when the player already has a saved login. A box
-    whose librespot is too old to pair asks for the Spotify app instead, as
-    before. Back skips it.
+    Right after Connect Spotify, the phone is already on that page, which
+    goes on to the key: "Get my speaker key" (Spotify's page: log in,
+    Generate, Copy), then paste. On its own (a box that updated from
+    Raspotify) it shows a QR code for a page that only
+    asks for the key. A box that already has a key can keep it. Back skips.
     """
 
     def __init__(self) -> None:
         super().__init__()
         self._cancel = threading.Event()
         self._show_url: bool = False
-        self.qr_image = None       # read by the runner, as for the Spotify login
+        self.qr_image = None
         self.session_url: str = ""
         self.qr_lines: list[str] = []
-        self.text_lines: list[str] = []
         self.artist: str = ""
         self.detail: str = ""
 
@@ -118,37 +122,83 @@ class PlayerLoginStep(Step):
     def toggle_url(self) -> None:
         self._show_url = not self._show_url
 
-    def _show_code(self, url: str, code: str) -> None:
-        self.session_url = url
-        self.qr_lines = ["Scan so box", "can play", code or "Spotify"]
-        self.text_lines = ["Let this box play:", "spotify.com/pair",
-                           f"Code: {code}" if code else "", "", "< Skip  > QR Code"]
-        self.qr_image = _make_qr(url)
+    def run(self, ctx: TaskContext) -> StepOutcome:
+        from spotifactory import player_login
+        from spotifactory.auth_server import _post_register, new_key_request, poll_for_key
+        if not player_login.installed():
+            return Done()          # not downloaded yet: the updater fetches it
+        session = ctx.data.pop("key_session", None)
+        if session:
+            relay_url, session_id, secret = session
+            self.status = "On your phone:"
+            self.artist = "get speaker key"
+            self.detail = "and paste it"
+        else:
+            relay_url = os.environ["RELAY_URL"].rstrip("/")
+            session_id = uuid.uuid4().hex[:8]
+            key = new_key_request(player_login.has_key())
+            secret = key["secret"]
+            try:
+                _post_register(relay_url, session_id, None, key=key)
+            except OSError as e:
+                print(f"[player] can't reach setup relay {relay_url!r}: {e}", flush=True)
+                self.show_for("Can't reach setup", 3.0)
+                return Done()
+            self.session_url = f"{relay_url}/{session_id}"
+            self.qr_lines = ["Scan to set", "up speaker", ""]
+            self.status = "Scan to set up"
+            self.qr_image = _make_qr(self.session_url)
+        while not self._cancel.is_set():
+            got = poll_for_key(relay_url, session_id, secret, terminate=self._cancel.is_set)
+            if not got:
+                break
+            if got.get("keep"):
+                break
+            self.qr_image = None
+            self.status = "Saving key..."
+            if player_login.save_key(got["key"]):
+                self.show_for("Speaker key saved", 2.0)
+                break
+            # The page checks the format, so this is Soloist itself saying no.
+            self.show_for("Key didn't work", 3.0)
+            break
+        self.qr_image = None
+        return Done()
+
+
+class PickSpeakerStep(Step):
+    """Signs the box's player in: Soloist only takes a Spotify sign-in over
+    Spotify Connect, so this asks for "Spotifactory" to be picked in the
+    Spotify app once, and moves on by itself when it has been. Done at once
+    when the player is already signed in. Back skips it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._cancel = threading.Event()
+        self.artist: str = ""
+        self.detail: str = ""
+
+    def cancel(self) -> None:
+        self._cancel.set()
 
     def run(self, ctx: TaskContext) -> StepOutcome:
         from spotifactory import player_login
-        if player_login.has_login():
+        if not player_login.installed() or not player_login.has_key():
             return Done()
-        if not player_login.can_pair():
-            return self._ask_for_app()
-        self.status = "Getting a code..."
-        ok = player_login.pair(self._show_code, self._cancel.is_set)
-        self.qr_image = None
-        if ok:
+        if player_login.signed_in():
+            return Done()
+        self.status = "In Spotify, tap"
+        self.artist = "the speaker icon,"
+        self.detail = "pick Spotifactory"
+        if player_login.wait_for_sign_in(self._cancel.is_set):
+            self.artist = self.detail = ""
             self.show_for("Box can play now!", 2.0)
-        elif not self._cancel.is_set():
-            self.show_for("Code ran out", 2.0)
-        return Done()
-
-    def _ask_for_app(self) -> StepOutcome:
-        """librespot older than 0.7: only the Spotify app can sign it in.
-        Linking it to the account just signed in avoids the Web API
-        controlling one account while audio plays on another."""
-        self.status = "Open Spotify app:"
-        self.artist = "tap Spotifactory"
-        self.detail = "< when done"
-        self._cancel.wait(timeout=30.0)
         return Done()
 
 
-ZeroconfPromptStep = PlayerLoginStep       # older name, used by the setup tasks
+# The box's player, after Connect Spotify in every setup flow.
+PLAYER_SETUP_STEPS = [
+    ("speaker_key", SpeakerKeyStep),
+    ("pick_speaker", PickSpeakerStep),
+]
+PlayerLoginStep = PickSpeakerStep          # older name

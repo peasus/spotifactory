@@ -499,7 +499,7 @@ _soco_speaker: str | None = None
 def play_tag(uri: str) -> TagPlay:
     """Start (or resume) `uri` for a tag just placed, picking the speaker:
     1. the one chosen in Choose Speaker, with no silent fallback;
-    2. this box's own Raspotify;
+    2. this box's own Soloist;
     3. whatever Spotify is already playing on."""
     global _soco_speaker
     _soco_speaker = None
@@ -539,7 +539,7 @@ def play_tag(uri: str) -> TagPlay:
             from spotifactory import network_speakers
             network_speakers.route_audio()     # a Cast/AirPlay speaker, if one is chosen
             dev_id = raspotify["id"]
-            print(f"[home] {verb} {uri} on Raspotify {dev_id!r}", flush=True)
+            print(f"[home] {verb} {uri} on Soloist {dev_id!r}", flush=True)
             try:
                 get_client().transfer_playback(dev_id, force_play=False)
             except Exception:
@@ -548,7 +548,7 @@ def play_tag(uri: str) -> TagPlay:
             network_speakers.after_play()
             return TagPlay()
 
-        # Raspotify not logged in yet: whatever Spotify is playing on.
+        # Soloist not logged in yet: whatever Spotify is playing on.
         dev = get_playback_device()
         if dev.restricted and dev.device_id and connect_available():
             # Sonos S2 playing already: start the tag there through the
@@ -595,7 +595,7 @@ def start_tag(uri: str) -> None:
 
 
 def pause_if_local() -> bool:
-    """Pause if it's playing on this box's Raspotify (the Pi Zero 2 W has one
+    """Pause if it's playing on this box's Soloist (the Pi Zero 2 W has one
     radio for Wi-Fi and Bluetooth, so printing over Bluetooth while streaming
     to the BT speaker stutters). Other speakers are left alone."""
     sp = get_client()
@@ -672,9 +672,9 @@ def choose_speaker(device: dict) -> None:
 
 
 def _choose_network_speaker(device: dict) -> None:
-    """A Cast or AirPlay speaker: the box's own Raspotify plays and the audio
+    """A Cast or AirPlay speaker: the box's own Soloist plays and the audio
     is streamed on (spotifactory/network_speakers.py). Tags then go to
-    Raspotify, as they do with no speaker chosen."""
+    Soloist, as they do with no speaker chosen."""
     from spotifactory import network_speakers
     if device.get("needs_pairing"):
         raise network_speakers.NetworkSpeakerError("needs pairing (PIN), not supported yet")

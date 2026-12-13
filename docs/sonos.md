@@ -2,6 +2,11 @@
 
 ## Playing through the Connect route (experimental, untested on a real Sonos)
 
+> **Since the switch to Spotify Soloist (December 2026) this route is off on
+> new boxes:** the helper signs in with the login Raspotify saved, and boxes no
+> longer run Raspotify. Boxes that still have `~/.cache/librespot` keep it.
+> Sonos rooms Spotify lists itself (while something plays on them) still work.
+
 Spotify's own apps start music on Sonos through Spotify's internal Connect state
 service, not the Web API. A librespot session can call that service too, which is how
 [Spotifast](https://github.com/crmne/spotifast/pull/823) started playlists and tracks on a

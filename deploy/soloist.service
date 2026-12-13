@@ -1,0 +1,29 @@
+# The box's Spotify player: Spotify Soloist, Spotify's own Spotify Connect
+# speaker (src/spotifactory/player_login.py), as a user service in the
+# PipeWire session so it plays on the paired Bluetooth speaker (and, through
+# the app's PipeWire sink, on Cast and AirPlay speakers). Replaces Raspotify.
+# deploy/soloist-install.sh fetches the binary; upgrade.sh installs this unit
+# to ~/.config/systemd/user/. It waits for the API key the setup page asks for
+# (the marker player_login.save_key writes), so it doesn't restart in a loop
+# on a new box.
+[Unit]
+Description=Spotify Soloist (Spotifactory's Spotify Connect speaker)
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service pipewire-pulse.service
+ConditionPathExists=/opt/soloist/soloist
+ConditionPathExists=%h/.config/spotifactory/soloist-key-set
+
+[Service]
+# The session it keeps after "Spotifactory" is picked in the Spotify app
+# lives in the data folder, so that's needed once. The control port (for
+# `soloist ctl`, used by the app) answers on this box only. 200 MB of audio
+# cache spares the SD card.
+ExecStart=/opt/soloist/soloist --device-name Spotifactory --data-dir %h/.local/share/soloist --cache-dir %h/.cache/soloist --cache-size 200 --ws 127.0.0.1:8765
+Restart=on-failure
+RestartSec=10
+# Exit 10: this build expired (each lasts 90 days). The updater fetches a new
+# one and restarts it; restarting the old one wouldn't help.
+RestartPreventExitStatus=10
+
+[Install]
+WantedBy=default.target

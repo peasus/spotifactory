@@ -3,7 +3,7 @@ and groups (cast_direct.py) and AirPlay speakers (owntone.py).
 
 Spotify only lists a Cast speaker while one of its own apps is casting to it,
 and has no AirPlay at all. For these speakers the box plays the music itself
-(Raspotify, as for its Bluetooth speaker) and streams that audio on. Spotify
+(Soloist, as for its Bluetooth speaker) and streams that audio on. Spotify
 sees the box's own "Spotifactory" device playing, so tags, buttons and volume
 work as they do for the Bluetooth speaker.
 

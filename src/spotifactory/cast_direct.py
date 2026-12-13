@@ -1,10 +1,10 @@
 """Google Cast speakers and groups, found and played by the box itself.
 
 Spotify only lists a Cast speaker while one of its own apps is casting to it,
-so the box plays the music itself (Raspotify, as for its Bluetooth speaker)
+so the box plays the music itself (Soloist, as for its Bluetooth speaker)
 and casts that audio:
 
-    librespot -> PipeWire pipe sink -> OwnTone (owntone.py)
+    Soloist -> PipeWire pipe sink -> OwnTone (owntone.py)
               -> http://<box>:3689/stream.mp3 <- Cast speaker or group
                  (Google's standard media player, started with pychromecast)
 

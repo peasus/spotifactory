@@ -1,6 +1,6 @@
 # The box's own player in Music Assistant mode (Menu > Music Source), as a
-# user service in the PipeWire session, like Raspotify. Off until that mode
-# is chosen: the app enables it and disables Raspotify (services.py).
+# user service in the PipeWire session, like Soloist. Off until that mode
+# is chosen: the app enables it and disables Soloist (services.py).
 # upgrade.sh installs it to ~/.config/systemd/user/ with this box's paths.
 [Unit]
 Description=Squeezelite (Music Assistant player)

@@ -49,7 +49,7 @@ systemctl restart systemd-journald || true
 
 # Squeezelite: the box's player in Music Assistant mode (advanced; Menu >
 # Music Source). Installed everywhere but off: the app turns it on and
-# Raspotify off when that mode is chosen. A failure here (no network for apt)
+# Soloist off when that mode is chosen. A failure here (no network for apt)
 # mustn't fail the update; it's tried again next time.
 if ! command -v squeezelite > /dev/null; then
   echo "==> Installing Squeezelite (for Music Assistant mode)..."
@@ -133,6 +133,12 @@ fi
 USER_HOME="$(getent passwd "$APP_USER" | cut -d: -f6)"
 USER_UNITS="$USER_HOME/.config/systemd/user"
 install -d -o "$APP_USER" -g "$APP_USER" "$USER_HOME/.config" "$USER_HOME/.config/systemd" "$USER_UNITS"
+# Spotify Soloist, the box's Spotify player (replaced Raspotify): fetched from
+# Spotify on every update, since its builds expire. The app turns it on
+# (services.py) and turns Raspotify off where it's still installed.
+bash "$REPO_DIR/deploy/soloist-install.sh" "$APP_USER" || true
+install -m 644 -o "$APP_USER" -g "$APP_USER" "$REPO_DIR/deploy/soloist.service" "$USER_UNITS/soloist.service"
+
 SQ_TMP="$(mktemp)"
 sed -e "s|/home/spotifactory/spotifactory|$REPO_DIR|g" "$REPO_DIR/deploy/squeezelite.service" > "$SQ_TMP"
 install -m 644 -o "$APP_USER" -g "$APP_USER" "$SQ_TMP" "$USER_UNITS/squeezelite.service"

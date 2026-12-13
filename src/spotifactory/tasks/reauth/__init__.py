@@ -1,13 +1,10 @@
 from spotifactory.tasks.base import Task
-from spotifactory.tasks.reauth.steps import QRAuthStep, PlayerLoginStep
+from spotifactory.tasks.reauth.steps import PLAYER_SETUP_STEPS, QRAuthStep
 
 
 class ReAuthTask(Task):
     name = "reauth"
-    steps = [
-        ("qr_auth", QRAuthStep),
-        ("player_login", PlayerLoginStep),
-    ]
+    steps = [("qr_auth", QRAuthStep), *PLAYER_SETUP_STEPS]
 
 
 class FirstBootLoginTask(ReAuthTask):
@@ -18,6 +15,7 @@ class FirstBootLoginTask(ReAuthTask):
 
 class PlayerLoginTask(Task):
     """Opened at startup when the app is signed in but the box's own player
-    isn't: shows the pairing code, then the home screen."""
+    isn't set up: the speaker key if it has none, then picking the box in the
+    Spotify app, then the home screen."""
     name = "player_login"
-    steps = [("player_login", PlayerLoginStep)]
+    steps = list(PLAYER_SETUP_STEPS)

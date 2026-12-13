@@ -1,6 +1,6 @@
 """Where the box's own audio goes: PipeWire, through its PulseAudio commands.
 
-librespot plays to PipeWire's default sink. Normally that's the Bluetooth
+Soloist plays to PipeWire's default sink. Normally that's the Bluetooth
 speaker; for a Cast or AirPlay speaker (network_speakers.py) it's a sink
 whose audio is streamed on to the speaker instead.
 """

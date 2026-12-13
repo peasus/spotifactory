@@ -24,8 +24,9 @@ which also comes as a one-page sheet to print and put in the box
   (Phone tapping hasn't been tried on a real tag yet.)
 - Music plays on whichever speaker you pick in **Choose Speaker** (remembered
   across restarts). That can be:
-  - the box itself, via **Raspotify** (librespot, shown in the Spotify app as
-    "Spotifactory") and a paired **Bluetooth** speaker;
+  - the box itself, via **Spotify Soloist** (Spotify's own headless Spotify
+    Connect player, shown in the Spotify app as "Spotifactory") and a paired
+    **Bluetooth** speaker;
   - anything the Spotify app lists for your account (phones, computers,
     Spotify Connect speakers);
   - **Sonos** rooms (see `docs/sonos.md`);
@@ -56,11 +57,18 @@ which also comes as a one-page sheet to print and put in the box
     relay at `auth.spotifactory.com` (`deploy/relay/`, PKCE: no client secret
     on the device). The old `auth.spotifactory.workers.dev` address stays live
     for boxes set up with it.
-  - **The box's own player:** a second screen shows a
-    [spotify.com/pair](https://spotify.com/pair) code that signs Raspotify in
-    (`player_login.py`), so the box can play without a phone ever finding it on
-    the WiFi (mesh routers often hide it). It saves the login, so this happens
-    once.
+  - **The box's own player** is [Spotify Soloist](https://github.com/spotify/soloist)
+    (`player_login.py`). It replaced Raspotify in December 2026, when Spotify
+    stopped letting librespot play for accounts that hadn't used it before.
+    Soloist needs an API key, which Spotify issues per household from a
+    Premium account and asks people not to share: after the Spotify login, the
+    same page on the phone asks for one ("Get my speaker key" opens Spotify's
+    key page: log in, Generate, Copy, then paste). Then the box asks for
+    "Spotifactory" to be picked once in the Spotify app's speaker list, the
+    only way Soloist signs in (so the phone must see the box on the WiFi).
+    Spotify doesn't allow passing Soloist builds on, and each one stops
+    working after 90 days, so every box downloads its own from Spotify and the
+    nightly update check fetches new builds (`deploy/soloist-install.sh`).
 
   The menu button leaves the QR codes for the main menu.
 
@@ -100,8 +108,8 @@ merges it into each box's `.env`, so nothing needs editing on the Pi.
    git clone https://github.com/peasus/spotifactory.git ~/spotifactory
    cd ~/spotifactory && bash deploy/setup.sh
    ```
-4. Reboot, scan the QR code to log in, then enter the pairing code at
-   spotify.com/pair to sign in the box's player. Use **Bluetooth** to pair the
+4. Reboot, scan the QR code to log in, paste the speaker key on the same
+   page, then pick "Spotifactory" in the Spotify app. Use **Bluetooth** to pair the
    speaker and printer, and to see, connect or forget paired devices. The rest
    is the same as for anyone receiving a box: see the
    [setup guide](https://spotifactory.com/setup).
@@ -126,7 +134,7 @@ Assistant). After that nothing on the box talks to Spotify:
 - Home shows whatever is playing on the chosen Music Assistant player, and
   Print Album prints that.
 - Choose Speaker lists Music Assistant's players. The box itself runs
-  **Squeezelite** instead of Raspotify, so its Bluetooth speaker appears in
+  **Squeezelite** instead of Soloist, so its Bluetooth speaker appears in
   Music Assistant as **Spotifactory**.
 - Tags hold the album's share links (Spotify, Apple Music, Qobuz, ...), and the
   server plays the first one it has a provider for. Print Playlist and Connect
@@ -269,9 +277,9 @@ print's top edge (`TOP_BORDER`); if yours differs, change it and re-run.
 | `src/spotifactory/runner.py` | Platform-independent UI loop: input, tasks, rendering |
 | `src/spotifactory/tasks/` | Home screen, printing, speakers, Bluetooth, WiFi setup, Spotify login, music source |
 | `src/spotifactory/backend/` | The music service the UI talks to (`spotify.py` or `music_assistant.py`, chosen by `MUSIC_BACKEND`); never import either from the UI |
-| `src/spotifactory/services.py` | Swaps the box's receiver: Raspotify (Spotify) or Squeezelite (Music Assistant) |
+| `src/spotifactory/services.py` | Swaps the box's receiver: Soloist (Spotify) or Squeezelite (Music Assistant) |
 | `src/spotifactory/wifi.py` | NetworkManager: the setup hotspot, scanning and joining |
-| `src/spotifactory/player_login.py` | Signs Raspotify in with a spotify.com/pair code |
+| `src/spotifactory/player_login.py` | The box's player, Spotify Soloist: its API key and sign-in |
 | `src/spotifactory/network_speakers.py` | Cast (`cast_direct.py`) and AirPlay (`owntone.py`) speakers for Choose Speaker; `audio_route.py` points the box's audio at them |
 | `src/spotifactory/hardware/` | NFC reader, Instax printer, Bluetooth, Sonos |
 | `src/spotifactory/platforms/` | SeenGreat HAT, Adafruit OLED and simulator front ends |

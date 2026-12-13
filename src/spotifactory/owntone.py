@@ -1,9 +1,9 @@
 """AirPlay speakers (and Cast ones it finds), through OwnTone on the box.
 
-The box plays the music itself (Raspotify) and OwnTone, an audio server on
+The box plays the music itself (Soloist) and OwnTone, an audio server on
 the box, streams that audio on to the speaker:
 
-    librespot -> PipeWire sink "spotifactory_network" -> named pipe
+    Soloist -> PipeWire sink "spotifactory_network" -> named pipe
               -> OwnTone (pipe input, autostart) -> AirPlay speaker
 
 OwnTone finds speakers with ordinary mDNS and lists them on its JSON API

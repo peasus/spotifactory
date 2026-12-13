@@ -1,127 +1,130 @@
-"""Sign the box's own player (Raspotify / librespot) in to Spotify with a
-pairing code, so it plays without a phone ever finding it on the wifi.
+"""The box's own Spotify player: Spotify Soloist, Spotify's official headless
+Spotify Connect speaker (https://github.com/spotify/soloist).
 
-librespot normally only gets a login when someone picks it in a Spotify app
-on the same network (zeroconf). Networks that keep multicast to one radio band
-(mesh routers, a 2.4 GHz-only Pi) hide the box from the phone, so that never
-happens and nothing can play. librespot 0.7+ can pair instead:
+It replaced Raspotify (librespot) in December 2026, when Spotify stopped
+handing librespot the keys to play tracks for accounts that hadn't used it
+before (librespot issue #1649), which made librespot useless for new boxes.
 
-    librespot --enable-device-auth ...
-      Browse to: https://spotify.com/pair?code=TV2URE
-      If prompted, enter code: TV2URE
-      ... Authenticated as 'user'
+Soloist needs two things before it plays, both done once per box:
 
-It saves a reusable login in the cache folder Raspotify already uses
-(deploy/setup.sh: --system-cache ~/.cache/librespot), so Raspotify signs in by
-itself on every start from then on. Guests can still pick the box over
-zeroconf as before.
+1. An API key. Spotify issues them per person, from a Premium account, and
+   asks that they aren't shared: someone in the box's household makes one at
+   developer.spotify.com/dashboard/soloist (log in, Generate, Copy) and pastes
+   it on the setup page (deploy/relay/worker.js). The box stores it with
+   `soloist setup-api-key`, which keeps it in Soloist's data folder.
+2. A Spotify sign-in, which Soloist only takes over Spotify Connect: pick
+   "Spotifactory" in the Spotify app's speaker list once. Soloist keeps the
+   session and signs itself in on every start after that.
+
+The binary isn't shipped with the box (Spotify doesn't allow that): the
+updater downloads it from Spotify (deploy/soloist-install.sh), and again
+whenever Spotify publishes a new build, since each build stops working 90 days
+after it was made. The player runs as a user service (deploy/soloist.service)
+in the session that also runs PipeWire, as Raspotify did.
 """
 from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
-import threading
 import time
-from collections.abc import Callable
 
 from spotifactory import services
 
-LIBRESPOT = "/usr/bin/librespot"
-CACHE_DIR = "~/.cache/librespot"          # Raspotify's --system-cache (deploy/setup.sh)
-CODE_SECS = 300.0                         # Spotify's codes last a few minutes
+SOLOIST = "/opt/soloist/soloist"          # deploy/soloist-install.sh
+DATA_DIR = "~/.local/share/soloist"       # deploy/soloist.service --data-dir
+KEY_MARKER = "~/.config/spotifactory/soloist-key-set"   # the service starts once it exists
+WS_ADDR = "127.0.0.1:8765"                # deploy/soloist.service --ws (this box only)
+KEY_URL = "https://developer.spotify.com/dashboard/soloist"
 
-_URL = re.compile(r"(https://\S*spotify\.com/pair\S*)")
-_CODE = re.compile(r"code[=:]\s*([A-Za-z0-9]{4,12})")
-_DONE = re.compile(r"Authenticated as")
-
-
-def _cache() -> str:
-    return os.path.expanduser(CACHE_DIR)
+# Keys start "spak_"; anything else pasted (a URL, half a key) is turned down
+# before it reaches Soloist.
+_KEY = re.compile(r"^spak_[A-Za-z0-9_\-]{8,256}$")
 
 
-def _binary() -> str | None:
-    return LIBRESPOT if os.path.exists(LIBRESPOT) else shutil.which("librespot")
+def _path(p: str) -> str:
+    return os.path.expanduser(p)
 
 
-def has_login() -> bool:
-    """librespot has a saved login of its own."""
-    return os.path.exists(os.path.join(_cache(), "credentials.json"))
+def installed() -> bool:
+    return os.path.exists(SOLOIST)
 
 
-def can_pair() -> bool:
-    """This box's librespot knows the pairing-code sign in."""
-    binary = _binary()
-    if not binary:
+def valid_key(key: str) -> bool:
+    return bool(_KEY.match((key or "").strip()))
+
+
+def has_key() -> bool:
+    """An API key has been saved on this box."""
+    return os.path.exists(_path(KEY_MARKER))
+
+
+def save_key(key: str) -> bool:
+    """Store `key` in Soloist's data folder (`soloist setup-api-key` reads it
+    from stdin, so it never shows in a process list or a log), then (re)start
+    the player with it. False if it isn't a key or Soloist turned it down."""
+    key = (key or "").strip()
+    if not valid_key(key) or not installed():
         return False
+    os.makedirs(_path(DATA_DIR), exist_ok=True)
     try:
-        out = subprocess.run([binary, "--help"], capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
+        result = subprocess.run([SOLOIST, "setup-api-key", "--data-dir", _path(DATA_DIR)],
+                                input=key + "\n", capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[player] couldn't save the Soloist key: {e}", flush=True)
         return False
-    return "enable-device-auth" in (out.stdout + out.stderr)
-
-
-def needs_pairing() -> bool:
-    return not has_login() and can_pair()
-
-
-def pair(on_code: Callable[[str, str], None], cancelled: Callable[[], bool],
-         timeout: float = 600.0) -> bool:
-    """Run librespot's pairing until someone approves the code, `cancelled()`
-    turns true, or `timeout` passes. on_code(url, code) is called with each
-    new code (a fresh one when the last expires). True once signed in; the
-    box's player is restarted then, so it picks up the saved login."""
-    binary = _binary()
-    if not binary:
+    if result.returncode != 0:
+        print(f"[player] Soloist didn't take the key (exit {result.returncode})", flush=True)
         return False
-    os.makedirs(_cache(), exist_ok=True)
+    marker = _path(KEY_MARKER)
+    os.makedirs(os.path.dirname(marker), exist_ok=True)
+    with open(marker, "w") as f:
+        f.write("1\n")
+    services.restart_player()
+    print("[player] Soloist key saved", flush=True)
+    return True
+
+
+def _ctl(*args: str, timeout: float = 10.0) -> subprocess.CompletedProcess | None:
+    if not installed():
+        return None
+    try:
+        return subprocess.run([SOLOIST, "ctl", "-w", WS_ADDR, *args],
+                              capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[player] soloist ctl {' '.join(args)}: {e}", flush=True)
+        return None
+
+
+def signed_in() -> bool:
+    """Soloist is running and signed in to Spotify. `soloist ctl` exits 0 when
+    it is, 2 when it can't reach the player, 3 when it isn't signed in."""
+    result = _ctl("status")
+    return result is not None and result.returncode == 0
+
+
+def needs_setup(settle_secs: float = 12.0) -> str | None:
+    """What the player still needs: "key", "sign_in", or None when it's
+    ready (or when Soloist isn't installed yet: the updater fetches it)."""
+    if not installed():
+        return None
+    if not has_key():
+        return "key"
+    # Soloist restores its saved session a few seconds after it starts.
+    deadline = time.monotonic() + settle_secs
+    while True:
+        if signed_in():
+            return None
+        if time.monotonic() >= deadline:
+            return "sign_in"
+        time.sleep(2.0)
+
+
+def wait_for_sign_in(cancelled, timeout: float = 600.0, interval: float = 2.0) -> bool:
+    """Wait until someone picks the box in a Spotify app (or `cancelled()`)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and not cancelled():
-        if _pair_once(binary, on_code, cancelled, min(CODE_SECS, deadline - time.monotonic())):
-            services.restart_raspotify()
+        if signed_in():
             return True
+        time.sleep(interval)
     return False
-
-
-def _pair_once(binary: str, on_code, cancelled, secs: float) -> bool:
-    # Its own name, no discovery and no audio: the box's real player keeps
-    # running meanwhile, and only the login lands in the shared cache folder.
-    proc = subprocess.Popen(
-        [binary, "--enable-device-auth", "--disable-discovery",
-         "--name", "Spotifactory setup", "--system-cache", _cache(),
-         "--disable-audio-cache", "--backend", "pipe", "--device", "/dev/null"],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-    state = {"url": "", "done": False}
-
-    def read() -> None:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            m = _URL.search(line)
-            if m and m.group(1) != state["url"]:
-                state["url"] = m.group(1)
-                code = _CODE.search(state["url"]) or _CODE.search(line)
-                print(f"[player-login] pairing code at {state['url']}", flush=True)
-                on_code(state["url"], code.group(1).upper() if code else "")
-            if _DONE.search(line):
-                state["done"] = True
-                return
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
-    end = time.monotonic() + secs
-    try:
-        while time.monotonic() < end and not cancelled() and not state["done"]:
-            if proc.poll() is not None and not reader.is_alive():
-                break
-            time.sleep(0.25)
-        if state["done"]:
-            time.sleep(1.0)                 # let it finish writing credentials.json
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    ok = state["done"] and has_login()
-    print(f"[player-login] {'signed in' if ok else 'not signed in'}", flush=True)
-    return ok

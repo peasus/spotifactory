@@ -399,7 +399,27 @@ class TestSetupPage:
 
 def test_services_swap_the_receivers():
     from spotifactory import services
-    with patch.object(services, "_systemctl_user") as ctl:
+    with patch.object(services, "_systemctl_user") as ctl, \
+         patch.object(services, "_retire_raspotify"):
         services.apply("music_assistant")
     assert ctl.call_args_list[1:] == [
-        (("disable", "--now", "raspotify"),), (("enable", "squeezelite"),), (("restart", "squeezelite"),)]
+        (("disable", "--now", "soloist"),), (("enable", "squeezelite"),), (("restart", "squeezelite"),)]
+    with patch.object(services, "_systemctl_user") as ctl, \
+         patch.object(services, "_retire_raspotify"):
+        services.apply("spotify")
+    assert ctl.call_args_list[1:] == [
+        (("disable", "--now", "squeezelite"),), (("enable", "--now", "soloist"),)]
+
+
+def test_raspotify_is_turned_off_where_it_is_still_installed(tmp_path, monkeypatch):
+    from spotifactory import services
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with patch.object(services, "_systemctl_user") as ctl:
+        services._retire_raspotify()
+    ctl.assert_not_called()
+    unit = tmp_path / ".config/systemd/user/raspotify.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("")
+    with patch.object(services, "_systemctl_user") as ctl:
+        services._retire_raspotify()
+    ctl.assert_called_once_with("disable", "--now", "raspotify")

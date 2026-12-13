@@ -11,7 +11,7 @@ Bluetooth speaker, and [OwnTone](https://owntone.github.io/owntone-server/) on
 the box streams that audio on:
 
 ```
-librespot (Raspotify) -> PipeWire sink "spotifactory_network" -> /srv/music/spotifactory (fifo)
+Soloist -> PipeWire sink "spotifactory_network" -> /srv/music/spotifactory (fifo)
                       -> OwnTone (pipe input)
                            -> AirPlay speaker (OwnTone's own AirPlay output)
                            -> http://<box>:3689/stream.mp3 <- Cast speaker or group

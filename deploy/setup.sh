@@ -106,41 +106,11 @@ echo "==> Configuring PipeWire audio for user $USER..."
 # full session (D-Bus, seat) that PipeWire requires on Pi OS Lite.
 sudo raspi-config nonint do_boot_behaviour B2
 
-# ----------------------------------------------------------- Raspotify
-echo "==> Installing Raspotify (Spotify Connect receiver)..."
-curl -sL https://dtcooper.github.io/raspotify/install.sh | sh
-
-# Disable the system service — we run Raspotify as a user service instead so it
-# lives in the same PipeWire session without user-namespace auth complications.
-sudo systemctl disable raspotify
-sudo systemctl stop raspotify || true
-
-# Install as a user service so librespot and PipeWire share the same session.
+# ----------------------------------------------------------- Spotify Soloist
+# The box's Spotify player is Spotify Soloist (src/spotifactory/player_login.py).
+# upgrade.sh below downloads it from Spotify and installs its user service;
+# the box asks for its API key during setup.
 mkdir -p "$HOME/.config/systemd/user/"
-cat > "$HOME/.config/systemd/user/raspotify.service" << 'UNIT'
-[Unit]
-Description=Raspotify (Spotify Connect Client)
-After=pipewire.service pipewire-pulse.service wireplumber.service
-Wants=pipewire.service pipewire-pulse.service
-
-[Service]
-# --system-cache keeps the Zeroconf login across restarts, so "Spotifactory" only
-# has to be picked in the Spotify app once. Audio caching is off to spare the SD card.
-# Connect names must be unique on a network. If another box already has
-# "Spotifactory", librespot exits on the zeroconf collision; then this one
-# takes "Spotifactory 2" until its next restart. The app finds its receiver
-# by the "Spotifactory" prefix, so either name works.
-ExecStart=/bin/sh -c '/usr/bin/librespot --backend pulseaudio --name Spotifactory --bitrate 160 --system-cache %h/.cache/librespot --disable-audio-cache || exec /usr/bin/librespot --backend pulseaudio --name "Spotifactory 2" --bitrate 160 --system-cache %h/.cache/librespot --disable-audio-cache'
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-UNIT
-
-systemctl --user daemon-reload
-systemctl --user enable raspotify
-systemctl --user start raspotify || true
 
 # ------------------------------------------------------------------------ .env
 # Start from the example, then fill in this owner's values from a provisioning
@@ -196,8 +166,8 @@ echo "  1. Set SPOTIPY_CLIENT_ID in .env: nano $REPO_DIR/.env"
 echo "     (Leave SPOTIPY_CLIENT_SECRET unset — the Pi logs in via the relay with PKCE.)"
 echo "  2. Reboot: sudo reboot"
 echo "     On boot the device will guide the recipient through WiFi + Spotify setup."
-echo "  3. Open the Spotify app → Devices → select 'Spotifactory' once to complete"
-echo "     Raspotify Zeroconf auth. After that, RFID tags play directly on the Pi."
+echo "  3. The box then asks for its speaker key (made at developer.spotify.com by"
+echo "     someone with Premium) and for 'Spotifactory' to be picked in the Spotify app once."
 echo "  4. From the main menu → 'Pair Device' to connect a Bluetooth speaker"
 echo "     (put it in pairing mode first), then the Instax printer."
 echo ""
