@@ -67,7 +67,7 @@ def test_login_step_pairs_again_even_with_a_saved_login(tmp_path, monkeypatch):
     codes = []
     step = PlayerLoginStep()
     show = step._show_code
-    step._show_code = lambda url, code: (show(url, code), codes.append(step.text_lines[3]))
+    step._show_code = lambda url, code: (show(url, code), codes.append(step.text_lines[4]))
     with patch.object(player_login, "_binary", return_value=_fake(tmp_path)), \
          patch.object(player_login, "can_pair", return_value=True), \
          patch("spotifactory.services.restart_raspotify"):

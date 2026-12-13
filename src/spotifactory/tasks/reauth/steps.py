@@ -126,9 +126,11 @@ class PlayerLoginStep(Step):
     def _show_code(self, url: str, code: str) -> None:
         self.session_url = url
         self.qr_lines = ["Scan so box", "can play", code or "Spotify"]
-        self.text_lines = ["Let this box play:", "spotify.com/pair",
-                           f"Code: {code}" if code else "", self._replaces,
-                           "< Skip  > QR Code"]
+        # spotify.com/pair names librespot's client "Spotify for Desktop",
+        # which looks wrong unless the screen says so.
+        self.text_lines = ["spotify.com/pair", f"Code: {code}" if code else "",
+                           "Approve it (it says", "Spotify for Desktop)",
+                           self._replaces or "< Skip  > QR Code"]
         self.qr_image = _make_qr(url)
 
     def run(self, ctx: TaskContext) -> StepOutcome:
