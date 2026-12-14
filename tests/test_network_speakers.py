@@ -158,6 +158,7 @@ def test_choosing_a_cast_group_plays_through_the_box(env):
 
 def _cast_env(cc, request):
     from spotifactory import cast_direct, owntone
+    cast_direct.START_SECS = 0.0
     return (patch.object(owntone, "_request", request),
             patch.object(cast_direct, "discover", return_value=[]),
             patch.object(cast_direct, "_connect", return_value=cc),
@@ -179,6 +180,37 @@ def test_cast_play_routes_audio_and_starts_owntone(env):
     url = cc.media_controller.play_media.call_args[0][0]
     assert url == "http://192.168.86.229:3689/stream.mp3"
     assert calls[-1] == ("PUT", "/api/player/play", None)
+    # OwnTone plays before the speaker is told to fetch the stream, so it isn't empty.
+    first_play = calls.index(("PUT", "/api/player/play", None))
+    assert first_play < len(calls) - 1
+
+
+def test_cast_play_asks_once_more_when_the_speaker_never_starts(env):
+    from spotifactory import cast_direct
+    request, _ = _api()
+    cc = MagicMock()
+    cc.media_controller.status = None                 # never reports PLAYING
+    a, b, c, d = _cast_env(cc, request)
+    with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
+        cast_direct.play(GROUP_ID, "Kitchen group")
+    assert cc.media_controller.play_media.call_count == 2
+
+
+def test_cast_play_stops_asking_once_the_speaker_plays(env):
+    from types import SimpleNamespace
+    from spotifactory import cast_direct
+    request, _ = _api()
+    cc = MagicMock()
+    mc = cc.media_controller
+    mc.status = None
+
+    def started(url, *a, **k):
+        mc.status = SimpleNamespace(content_id=url, player_state="PLAYING")
+    mc.play_media.side_effect = started
+    a, b, c, d = _cast_env(cc, request)
+    with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
+        cast_direct.play(GROUP_ID, "Kitchen group")
+    assert mc.play_media.call_count == 1
 
 
 def test_cast_play_leaves_a_speaker_already_playing_the_stream(env):
