@@ -92,8 +92,8 @@ Ink `#191414` and avocado chartreuse `#A9C23F` (on light backgrounds
 
 ## Setup guide and printable sheet
 
-`site/setup.html` is the end-user setup guide (WiFi, the two Spotify codes,
-printer, Bluetooth speaker). Its screen pictures (`site/img/setup-*.png`)
+`site/setup.html` is the end-user setup guide (WiFi, Connect Spotify and the
+speaker key, printer, Bluetooth speaker). Its screen pictures (`site/img/setup-*.png`)
 are drawn with the app's own `Runner` render code, so re-render them when
 those screens change. `site/setup-sheet.pdf` is the one-page version to put
 in the box; edit `docs/setup-sheet/sheet.html` and run

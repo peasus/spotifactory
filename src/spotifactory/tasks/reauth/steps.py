@@ -101,8 +101,8 @@ class SpeakerKeyStep(Step):
 
     Right after Connect Spotify, the phone is already on that page, which
     goes on to the key: "Get my speaker key" (Spotify's page: log in,
-    Generate, Copy), then paste. On its own (a box that updated from
-    Raspotify) it shows a QR code for a page that only
+    Generate, Copy), then paste. On its own (a box set up before Soloist,
+    or one that lost its key) it shows a QR code for a page that only
     asks for the key. A box that already has a key can keep it. Back skips.
     """
 
