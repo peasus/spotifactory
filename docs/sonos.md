@@ -1,6 +1,43 @@
 # Sonos Integration Status
 
-## Playing through the Connect route (experimental, untested on a real Sonos)
+## Playing directly on the Sonos (December 2026, untested on a real Sonos yet)
+
+`src/spotifactory/sonos_direct.py`. **Choose Speaker** lists every Sonos room on
+the network. When one is chosen, a tag's album or playlist is queued **on the Sonos
+itself** over the local network, in the form the Sonos app uses for Spotify (SoCo's
+ShareLink plugin: `AddURIToQueue` with `x-rincon-cpcontainer:…spotify%3aalbum%3a…`
+and a `SA_RINCON3079_X_#Svc3079-0-Token` / `2311` descriptor). The Sonos then
+streams Spotify with the account linked in the Sonos app. The box only sends
+commands, so no audio goes over its Wi-Fi: no AirPlay dropouts, one volume.
+
+- One method for every Sonos: UPnP is on S1 and S2 speakers alike. The local
+  WebSocket API (`wss://<ip>:1443`, its undocumented `loadContent`) is S2-only, so it
+  isn't used. Others have played Spotify this way on Era 100, Play:5, Play:1,
+  Playbar and Roam (SoCo PR #1010, Aug 2026).
+- Works in every Spotify mode, with no Spotify login: nothing goes through the
+  Web API or the developer app.
+- Buttons go to the Sonos too: play/pause, next/previous, seek, shuffle/repeat
+  (Sonos play modes) and volume (the group's). The home screen reads what's
+  playing from the Sonos; the album link and a 640 px cover come from the track's
+  public open.spotify.com page, so Print Album and Write Tag work.
+- Placing the same tag again resumes; another tag replaces the Sonos queue.
+- Choose Speaker leaves out a room's other entries (its AirPlay one, and the one
+  Spotify lists while it plays Spotify), so each room appears once.
+- Not in Music Assistant mode: Music Assistant plays to Sonos itself.
+
+What the household needs, and what the box says otherwise:
+
+| Needed | Box shows |
+|---|---|
+| Spotify added in the Sonos app (Settings > Services & Voice) | `add Spotify in Sonos` (UPnP error 800/402) |
+| UPnP left on (Sonos app > Settings > System > Network; S2 can turn it off) | `turn on UPnP` (HTTP 403) |
+| The room awake on the network (a Move or Roam on Wi-Fi, not asleep or on Bluetooth) | `not found` |
+
+To test on a real Sonos: choose the room, place an album tag, then a playlist tag,
+and watch `journalctl -u spotifactory -f` for `[sonos] playing …` or the error.
+With more than one Spotify account in the Sonos app, the first one is used.
+
+## Playing through the Connect route (experimental, superseded by the above)
 
 > **Since the switch to Spotify Soloist (December 2026) this route is off on
 > new boxes:** the helper signs in with the login Raspotify saved, and boxes no

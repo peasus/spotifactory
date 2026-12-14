@@ -29,7 +29,8 @@ which also comes as a one-page sheet to print and put in the box
     **Bluetooth** speaker;
   - anything the Spotify app lists for your account (phones, computers,
     Spotify Connect speakers);
-  - **Sonos** rooms (see `docs/sonos.md`);
+  - **Sonos** rooms, played directly on the Sonos with the Spotify account
+    linked in the Sonos app (see `docs/sonos.md`);
   - **Google Cast** speakers and groups, and **AirPlay 2** speakers, which the
     box finds on the network itself and streams to through OwnTone (see
     `docs/cast-airplay.md`). AirPlay speakers have been seen in the list on a

@@ -53,6 +53,16 @@ def current() -> ModuleType:
     return spotify
 
 
+def player() -> ModuleType:
+    """Where playback commands go: a Sonos chosen in Choose Speaker plays
+    directly (sonos_direct.py, any Spotify mode), otherwise the backend."""
+    if name() != MUSIC_ASSISTANT:
+        from spotifactory import sonos_direct
+        if sonos_direct.chosen() is not None:
+            return sonos_direct
+    return current()
+
+
 def label() -> str:
     """The service's name for screens, e.g. "Checking Spotify..."."""
     return current().LABEL
@@ -71,7 +81,7 @@ def no_link() -> tuple[str, str]:
 def tag_targets() -> list[dict]:
     """What Write Tag can put on a tag for what's playing: dicts with "uri",
     "label" and optionally "extra" (more links after the first)."""
-    return current().tag_targets()
+    return player().tag_targets()
 
 
 def has_login() -> bool:
@@ -88,81 +98,125 @@ def pick_uri(uris: list[str]) -> str | None:
 
 def play_tag(uri: str) -> TagPlay:
     """Play a tag that was just placed (resume if it's what's already loaded)."""
-    return current().play_tag(uri)
+    return player().play_tag(uri)
 
 
 def stop_tag() -> None:
     """The tag was lifted: pause wherever play_tag started it."""
-    current().stop_tag()
+    player().stop_tag()
 
 
 def start_tag(uri: str) -> None:
     """Menu > Scan Tag: start `uri` on the usual speaker. Raises NoSpeakerError."""
-    current().start_tag(uri)
+    player().start_tag(uri)
 
 
 # --- Playback ---------------------------------------------------------------
 
 def get_now_playing(include_paused: bool = False) -> NowPlayingInfo | None:
-    return current().get_now_playing(include_paused=include_paused)
+    return player().get_now_playing(include_paused=include_paused)
 
 
 def play_pause() -> bool | None:
-    return current().play_pause()
+    return player().play_pause()
 
 
 def pause() -> None:
-    current().pause()
+    player().pause()
 
 
 def pause_if_local() -> bool:
     """Pause if it's playing on this box's own speaker; return whether it did."""
-    return current().pause_if_local()
+    return player().pause_if_local()
 
 
 def resume() -> None:
-    current().resume()
+    player().resume()
 
 
 def next_track() -> None:
-    current().next_track()
+    player().next_track()
 
 
 def prev_track() -> None:
-    current().prev_track()
+    player().prev_track()
 
 
 def seek(position_ms: int) -> None:
-    current().seek(position_ms)
+    player().seek(position_ms)
 
 
 def toggle_shuffle() -> bool | None:
-    return current().toggle_shuffle()
+    return player().toggle_shuffle()
 
 
 def set_repeat(state: str) -> None:
-    current().set_repeat(state)
+    player().set_repeat(state)
 
 
 def get_volume() -> int | None:
-    return current().get_volume()
+    return player().get_volume()
 
 
 def set_volume(percent: int) -> None:
-    current().set_volume(percent)
+    player().set_volume(percent)
 
 
 # --- Speakers ---------------------------------------------------------------
 
 def list_speakers() -> list[dict]:
-    """Speakers for Choose Speaker: dicts with id, name, is_active, is_restricted."""
-    return current().list_speakers()
+    """Speakers for Choose Speaker: dicts with id, name, is_active, is_restricted.
+
+    Sonos rooms are added in every Spotify mode and played directly
+    (sonos_direct.py). Each room's other entries are left out: its AirPlay
+    one, and the one Spotify lists while it's playing Spotify (the Web API
+    can't start a Sonos)."""
+    devices = current().list_speakers()
+    if name() == MUSIC_ASSISTANT:
+        return devices
+    from spotifactory import sonos_direct
+    try:
+        rooms = sonos_direct.speakers()
+    except Exception as e:
+        print(f"[speaker] Sonos discovery failed: {e}", flush=True)
+        return devices
+    if not rooms:
+        return devices
+    room_names = {r["name"].strip().lower() for r in rooms}
+    if sonos_direct.chosen() is not None:
+        devices = [dict(d, is_active=False) for d in devices]
+    kept = [d for d in devices
+            if (d.get("name") or "").strip().lower() not in room_names
+            or str(d.get("id", "")).startswith(sonos_direct.ID_PREFIX)]
+    return kept + rooms
 
 
 def choose_speaker(device: dict) -> None:
     """Remember `device` as the speaker and move playback there. The choice is
     saved even when the move fails (the exception is raised after saving)."""
+    from spotifactory import sonos_direct
+    if sonos_direct.is_sonos_id(device.get("id")):
+        _choose_sonos(device)
+        return
+    sonos_direct.release()
     current().choose_speaker(device)
+
+
+def _choose_sonos(device: dict) -> None:
+    """A Sonos room: it plays Spotify itself, so the backend's own choice
+    (a Spotify Connect speaker, or Cast/AirPlay through the box) is cleared
+    and what's playing on the box is paused."""
+    from spotifactory import network_speakers, sonos_direct
+    from spotifactory.settings import save_setting
+    try:
+        current().pause_if_local()
+    except Exception as e:
+        print(f"[speaker] pausing the box before Sonos: {e}", flush=True)
+    network_speakers.release()
+    for key in ("SPOTIFACTORY_DEVICE_ID", "SPOTIFACTORY_DEVICE_NAME", "SPOTIFACTORY_DEVICE_RESTRICTED"):
+        if os.environ.get(key):
+            save_setting(key, "")
+    sonos_direct.select(device)
 
 
 # --- Albums -----------------------------------------------------------------
