@@ -27,6 +27,9 @@ def env(monkeypatch, tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text("")
     monkeypatch.setattr("spotifactory.settings.env_path", lambda: str(env_file))
+    # The volume follower (cast_volume.py) has its own tests.
+    monkeypatch.setattr("spotifactory.cast_volume.follow", lambda *a, **k: None)
+    monkeypatch.setattr("spotifactory.cast_volume.stop", lambda: None)
     return monkeypatch
 
 
