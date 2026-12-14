@@ -28,6 +28,17 @@ flock -n 9 || { log "already running"; exit 0; }
 
 BRANCH="$(setting SPOTIFACTORY_UPDATE_BRANCH)"
 BRANCH="${BRANCH:-stable}"
+follow_stable() {
+  log "$1; following stable from now on"
+  as_user sed -i '/^SPOTIFACTORY_UPDATE_BRANCH=/d' "$REPO_DIR/.env"
+  BRANCH=stable
+}
+# Test branches that have since been released: boxes still pointed at one
+# (beta testers' boxes) go back to stable by themselves.
+case "$BRANCH" in
+  soloist-player|cast-airplay-speakers|fix-connect-spotify-player|cast-volume)
+    follow_stable "$BRANCH has been released" ;;
+esac
 ASKED=0
 if [ -f "$REQUEST" ]; then
   ASKED=1
@@ -45,6 +56,11 @@ if [ "$ASKED" = 0 ] && [ -f "$HEARTBEAT" ] \
 fi
 
 cd "$REPO_DIR" || exit 1
+if [ "$BRANCH" != stable ]; then
+  as_user git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1
+  # 2: GitHub answered, and there's no such branch (deleted after release)
+  [ $? = 2 ] && follow_stable "$BRANCH no longer exists"
+fi
 if ! as_user git fetch --quiet origin "$BRANCH"; then
   log "couldn't fetch $BRANCH"
   record "error fetch"
