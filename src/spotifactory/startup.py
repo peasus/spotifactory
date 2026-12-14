@@ -39,15 +39,18 @@ def _has_valid_token() -> bool:
     return backend.has_login()
 
 
-def _player_needs_login() -> bool:
-    """Raspotify has no saved login and can get one with a pairing code
-    (player_login.py). Boxes on older librespot keep relying on the app."""
+def _player_needs_setup() -> bool:
+    """The box's player (Soloist, player_login.py) has no API key yet, or
+    nobody has picked it in a Spotify app yet."""
     try:
         from spotifactory import player_login
-        return player_login.needs_pairing()
+        need = player_login.needs_setup()
     except Exception as e:
-        print(f"[startup] player login check failed: {e}", flush=True)
+        print(f"[startup] player check failed: {e}", flush=True)
         return False
+    if need:
+        print(f"[startup] the box's player needs: {need}", flush=True)
+    return need is not None
 
 
 def _show(display, line1: str, line2: str = "") -> None:
@@ -166,7 +169,7 @@ def main() -> None:
     # choice of music service).
     # Music Assistant mode never needs a Spotify login.
     from spotifactory import backend, services
-    services.apply(backend.name())     # Raspotify or Squeezelite, as the setting says
+    services.apply(backend.name())     # Soloist or Squeezelite, as the setting says
     first_task_class = None
     if not online:
         from spotifactory.tasks.wifi_setup import WifiSetupTask
@@ -180,8 +183,7 @@ def main() -> None:
         print("[startup] no valid Spotify token — opening Connect Spotify", flush=True)
         from spotifactory.tasks.reauth import FirstBootLoginTask
         first_task_class = FirstBootLoginTask
-    elif _player_needs_login():
-        print("[startup] the box's player has no Spotify login — showing its pairing code", flush=True)
+    elif _player_needs_setup():
         from spotifactory.tasks.reauth import PlayerLoginTask
         first_task_class = PlayerLoginTask
 

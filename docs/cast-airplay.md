@@ -11,7 +11,7 @@ Bluetooth speaker, and [OwnTone](https://owntone.github.io/owntone-server/) on
 the box streams that audio on:
 
 ```
-librespot (Raspotify) -> PipeWire sink "spotifactory_network" -> /srv/music/spotifactory (fifo)
+Soloist -> PipeWire sink "spotifactory_network" -> /srv/music/spotifactory (fifo)
                       -> OwnTone (pipe input)
                            -> AirPlay speaker (OwnTone's own AirPlay output)
                            -> http://<box>:3689/stream.mp3 <- Cast speaker or group
@@ -70,6 +70,14 @@ speakers to use, for people setting up a box, is on the
 - Each tag re-checks the route (PipeWire forgets the pipe sink when it
   restarts) and, a moment after playback starts, that the Cast speaker is
   still playing the stream (it goes idle when the stream stops after a pause).
+- **Volume (Cast):** one slider. The Spotify slider and the box's volume
+  buttons set the Cast speaker's own volume (`cast_volume.py`, following
+  Soloist's `volume_changed` events from `soloist ctl trace`), and the audio
+  is sent at full level: Soloist turns its PipeWire stream down, so the
+  `spotifactory_network` sink is turned up by the same amount. Choosing the
+  speaker first sets Spotify's slider to the speaker's current volume, and a
+  change in Google Home moves the Spotify slider too. AirPlay volumes still
+  stack (Spotify's, then the speaker's).
 
 ## Limits
 

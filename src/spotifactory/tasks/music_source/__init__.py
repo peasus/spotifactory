@@ -1,6 +1,6 @@
 from spotifactory.tasks.base import Task
 from spotifactory.tasks.music_source.steps import MAServerStep, MASetupStep, UseSpotifyStep
-from spotifactory.tasks.reauth.steps import QRAuthStep, PlayerLoginStep
+from spotifactory.tasks.reauth.steps import PLAYER_SETUP_STEPS, QRAuthStep
 
 
 class UseSpotifyTask(Task):
@@ -8,7 +8,7 @@ class UseSpotifyTask(Task):
     steps = [
         ("switch",          UseSpotifyStep),
         ("qr_auth",         QRAuthStep),
-        ("player_login", PlayerLoginStep),
+        *PLAYER_SETUP_STEPS,
     ]
 
 

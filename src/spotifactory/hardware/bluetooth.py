@@ -369,7 +369,7 @@ def set_bt_audio_output(mac: str) -> bool:
 
     PipeWire names BT sinks as bluez_output.AA_BB_CC_DD_EE_FF.1.
     Uses pactl (PulseAudio compat layer) to set the default sink so
-    Raspotify's ALSA output routes to the speaker automatically.
+    Soloist's ALSA output routes to the speaker automatically.
     Returns False if pactl failed (sink not up yet, or PipeWire unreachable).
     """
     sink = "bluez_output." + mac.replace(":", "_") + ".1"
@@ -388,10 +388,10 @@ def set_bt_audio_output(mac: str) -> bool:
 
 
 def move_sink_inputs(mac: str) -> None:
-    """Move all active PipeWire sink inputs (e.g. librespot) to the BT speaker.
+    """Move all active PipeWire sink inputs (e.g. Soloist) to the BT speaker.
 
     set_bt_audio_output() updates the default for new streams; this redirects
-    any stream that is already running so Raspotify switches without restarting.
+    any stream that is already running so Soloist switches without restarting.
     """
     sink = "bluez_output." + mac.replace(":", "_") + ".1"
     try:

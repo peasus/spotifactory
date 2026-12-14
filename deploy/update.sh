@@ -53,6 +53,9 @@ fi
 PREV="$(as_user git rev-parse HEAD)"
 NEW="$(as_user git rev-parse FETCH_HEAD)"
 if [ "$PREV" = "$NEW" ]; then
+  # The code is current, but Spotify may have a new Soloist build: each one
+  # stops working after 90 days, so check every night.
+  bash "$REPO_DIR/deploy/soloist-install.sh" "$APP_USER" || true
   log "up to date (${PREV:0:7})"
   record "current ${PREV:0:7}"
   exit 0

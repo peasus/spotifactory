@@ -243,7 +243,7 @@ class PairStep(Step):
 
         save_setting(SPEAKER_KEY, mac)
 
-        # Move any active librespot stream to the new sink (no restart needed)
+        # Move any active player stream to the new sink (no restart needed)
         self.status = "Switching audio..."
         move_sink_inputs(mac)
         self.show_for(f"Paired! {name}", 2.0)

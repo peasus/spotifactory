@@ -3,9 +3,10 @@ and groups (cast_direct.py) and AirPlay speakers (owntone.py).
 
 Spotify only lists a Cast speaker while one of its own apps is casting to it,
 and has no AirPlay at all. For these speakers the box plays the music itself
-(Raspotify, as for its Bluetooth speaker) and streams that audio on. Spotify
+(Soloist, as for its Bluetooth speaker) and streams that audio on. Spotify
 sees the box's own "Spotifactory" device playing, so tags, buttons and volume
-work as they do for the Bluetooth speaker.
+work as they do for the Bluetooth speaker. For a Cast speaker the Spotify
+slider moves the speaker's own volume (cast_volume.py).
 
 The chosen one is kept in .env (settings.py) by its full row id, e.g.
 "cast:192.168.86.31:8009:<uuid>" or "owntone:<output id>".
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import os
 
-from spotifactory import audio_route, cast_direct, owntone
+from spotifactory import audio_route, cast_direct, cast_volume, owntone
 
 ID_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_ID"
 NAME_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_NAME"
@@ -62,6 +63,7 @@ def _play(device_id: str, name: str) -> None:
             cast_direct.play(device_id, name)
         except Exception as e:
             raise NetworkSpeakerError(f"Cast: {e}") from e
+        cast_volume.follow(device_id, name)        # one volume: Spotify's slider
     else:
         try:
             owntone.select(device_id)
@@ -71,6 +73,7 @@ def _play(device_id: str, name: str) -> None:
 
 def _stop(device_id: str) -> None:
     if device_id.startswith(cast_direct.ID_PREFIX):
+        cast_volume.stop()
         cast_direct.stop(device_id)
     else:
         owntone.stop()

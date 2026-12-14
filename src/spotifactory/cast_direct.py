@@ -1,10 +1,10 @@
 """Google Cast speakers and groups, found and played by the box itself.
 
 Spotify only lists a Cast speaker while one of its own apps is casting to it,
-so the box plays the music itself (Raspotify, as for its Bluetooth speaker)
+so the box plays the music itself (Soloist, as for its Bluetooth speaker)
 and casts that audio:
 
-    librespot -> PipeWire pipe sink -> OwnTone (owntone.py)
+    Soloist -> PipeWire pipe sink -> OwnTone (owntone.py)
               -> http://<box>:3689/stream.mp3 <- Cast speaker or group
                  (Google's standard media player, started with pychromecast)
 
@@ -29,6 +29,7 @@ CAST_SERVICE = "_googlecast._tcp.local"
 ID_PREFIX = "cast:"
 STREAM_PORT = 3689              # OwnTone's HTTP port (deploy/owntone.conf)
 STREAM_PATH = "/stream.mp3"
+START_SECS = 20.0               # how long a speaker gets to start playing before one retry
 
 _PTR, _TXT, _SRV, _A = 12, 16, 33, 1
 
@@ -253,25 +254,57 @@ def _resolve(device_id: str, name: str) -> tuple[str, int, str]:
 
 def play(device_id: str, name: str = "") -> None:
     """Have the Cast speaker or group play the box's stream (if it isn't
-    already), then start OwnTone's player, which waits for a listener."""
+    already). OwnTone's player starts first, so the stream already carries
+    audio when the speaker connects: one that finds it empty gives up and
+    goes idle. A speaker that still isn't playing after START_SECS (slow
+    wifi: buffering took ~20 s at a friend's house) is asked once more."""
     from spotifactory import owntone
     if not owntone.route_audio():
         raise RuntimeError("couldn't route audio to OwnTone")
     owntone.deselect_all()                 # OwnTone's own speakers stay quiet
+    owntone.play()
     host, port, uuid = _resolve(device_id, name)
     cc = _connect(host, port, uuid, name)
     try:
         url = stream_url(host)
         mc = cc.media_controller
-        status = mc.status
-        if not (status and status.content_id == url
-                and status.player_state in ("PLAYING", "BUFFERING")):
-            print(f"[cast] {name or host}: playing {url}", flush=True)
+        for attempt in (1, 2):
+            if _playing(mc, url):
+                break
+            print(f"[cast] {name or host}: playing {url}"
+                  + (" (again)" if attempt > 1 else ""), flush=True)
             mc.play_media(url, "audio/mpeg", stream_type="LIVE", title="Spotifactory")
             mc.block_until_active(timeout=10)
+            if _wait_until_playing(mc, url, START_SECS):
+                break
+        else:
+            print(f"[cast] {name or host}: still not playing", flush=True)
     finally:
         cc.disconnect(timeout=5)
     owntone.play()
+
+
+def _playing(mc, url: str) -> bool:
+    status = mc.status
+    return bool(status and status.content_id == url
+                and status.player_state in ("PLAYING", "BUFFERING"))
+
+
+def _wait_until_playing(mc, url: str, secs: float) -> bool:
+    """True once the speaker reports PLAYING (BUFFERING isn't enough: it
+    stays there when the stream has nothing in it)."""
+    deadline = time.monotonic() + secs
+    while True:
+        status = mc.status
+        if status and status.content_id == url and status.player_state == "PLAYING":
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1.0)
+        try:
+            mc.update_status()
+        except Exception:
+            pass
 
 
 def stop(device_id: str) -> None:

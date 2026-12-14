@@ -499,7 +499,7 @@ _soco_speaker: str | None = None
 def play_tag(uri: str) -> TagPlay:
     """Start (or resume) `uri` for a tag just placed, picking the speaker:
     1. the one chosen in Choose Speaker, with no silent fallback;
-    2. this box's own Raspotify;
+    2. this box's own Soloist;
     3. whatever Spotify is already playing on."""
     global _soco_speaker
     _soco_speaker = None
@@ -534,12 +534,12 @@ def play_tag(uri: str) -> TagPlay:
                 return TagPlay((label, "not responding"))
             return TagPlay()
 
-        raspotify = find_device_by_name("Spotifactory")
-        if raspotify:
+        box_player = find_device_by_name("Spotifactory")
+        if box_player:
             from spotifactory import network_speakers
             network_speakers.route_audio()     # a Cast/AirPlay speaker, if one is chosen
-            dev_id = raspotify["id"]
-            print(f"[home] {verb} {uri} on Raspotify {dev_id!r}", flush=True)
+            dev_id = box_player["id"]
+            print(f"[home] {verb} {uri} on Soloist {dev_id!r}", flush=True)
             try:
                 get_client().transfer_playback(dev_id, force_play=False)
             except Exception:
@@ -548,7 +548,7 @@ def play_tag(uri: str) -> TagPlay:
             network_speakers.after_play()
             return TagPlay()
 
-        # Raspotify not logged in yet: whatever Spotify is playing on.
+        # Soloist not logged in yet: whatever Spotify is playing on.
         dev = get_playback_device()
         if dev.restricted and dev.device_id and connect_available():
             # Sonos S2 playing already: start the tag there through the
@@ -595,7 +595,7 @@ def start_tag(uri: str) -> None:
 
 
 def pause_if_local() -> bool:
-    """Pause if it's playing on this box's Raspotify (the Pi Zero 2 W has one
+    """Pause if it's playing on this box's Soloist (the Pi Zero 2 W has one
     radio for Wi-Fi and Bluetooth, so printing over Bluetooth while streaming
     to the BT speaker stutters). Other speakers are left alone."""
     sp = get_client()
@@ -649,12 +649,12 @@ def list_speakers() -> list[dict]:
     if network_speakers.chosen() is not None:
         # The box's own device plays for the network speaker, so it isn't
         # what's "active" from the box's point of view.
-        devices = [dict(d, is_active=False) if _is_raspotify(d) else d for d in devices]
+        devices = [dict(d, is_active=False) if _is_box_player(d) else d for d in devices]
     devices = devices + _sonos_speakers(devices)
     return devices + _network_speakers(devices)
 
 
-def _is_raspotify(device: dict) -> bool:
+def _is_box_player(device: dict) -> bool:
     return (device.get("name") or "").lower().startswith("spotifactory")
 
 
@@ -672,19 +672,19 @@ def choose_speaker(device: dict) -> None:
 
 
 def _choose_network_speaker(device: dict) -> None:
-    """A Cast or AirPlay speaker: the box's own Raspotify plays and the audio
+    """A Cast or AirPlay speaker: the box's own Soloist plays and the audio
     is streamed on (spotifactory/network_speakers.py). Tags then go to
-    Raspotify, as they do with no speaker chosen."""
+    Soloist, as they do with no speaker chosen."""
     from spotifactory import network_speakers
     if device.get("needs_pairing"):
         raise network_speakers.NetworkSpeakerError("needs pairing (PIN), not supported yet")
     set_active_device("", "")
-    raspotify = find_device_by_name("Spotifactory")
+    box_player = find_device_by_name("Spotifactory")
     try:
         network_speakers.select(device)     # saved even if the speaker doesn't answer
     finally:
-        if raspotify:
-            get_client().transfer_playback(raspotify["id"], force_play=False)
+        if box_player:
+            get_client().transfer_playback(box_player["id"], force_play=False)
 
 
 def tag_targets() -> list[dict]:

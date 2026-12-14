@@ -169,6 +169,7 @@ enclosure/.venv/bin/python enclosure/check.py   # fit and printability checks</c
 <pre><code>SPOTIPY_CLIENT_ID=your-client-id-here
 RELAY_URL=https://auth.spotifactory.com</code></pre></div></li>
         </ol>
+        <div class="callout"><p>This app is only for signing in. To play, the box also needs a <strong>speaker key</strong> for Spotify Soloist, Spotify's own player for speakers like this one. Spotify asks each home to make its own, so whoever ends up with the box makes it during setup, with a Premium login. Building one as a gift? Don't use your key: the box asks the new owner for theirs.</p></div>
         <div class="callout"><p>The relay address is the Spotifactory login relay, which passes the sign-in from your phone to the box. It works with any Spotify app, so just use it as is. Set up a box before the relay moved here? The old address, <code>https://auth.spotifactory.workers.dev</code>, still works, so there's nothing to change. Just keep the box's <code>RELAY_URL</code> and the app's redirect URI on the same address. If you'd rather host your own, you can deploy <code>deploy/relay/</code> to Cloudflare Workers.</p></div>
       </section>
 
@@ -203,7 +204,7 @@ cd ~/spotifactory &amp;&amp; bash deploy/setup.sh</code></pre></div></li>
         <h2 id="h-first">6. First start</h2>
         <ol class="steps-n">
           <li><div><p>Plug it in. With no WiFi yet, the box makes its own network called <strong>Spotifactory</strong>. Join it from your phone and pick your WiFi on the page that opens.</p></div></li>
-          <li><div><p>Scan the two Spotify codes the box shows: the first connects your account, the second lets the box play.</p></div></li>
+          <li><div><p>Scan the Spotify code the box shows. The page connects your account, then asks for the box's speaker key, which you make once with a Premium login (the <a href="/setup#play">setup guide</a> shows how). Then pick <strong>Spotifactory</strong> in the Spotify app.</p></div></li>
           <li><div><p>From <strong>Menu &rsaquo; Bluetooth &rsaquo; + Pair new device</strong>, pair the Instax printer and your Bluetooth speaker, or use <strong>Choose Speaker</strong> for a speaker on your WiFi.</p></div></li>
           <li><div><p>Play an album and choose <strong>Print Album</strong>. When the photo comes out, stick a tag on the back and stand it on the easel so the box can write it.</p></div></li>
         </ol>
