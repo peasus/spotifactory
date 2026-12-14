@@ -179,6 +179,11 @@ def main() -> None:
             print("[startup] Music Assistant not reachable", flush=True)
             _show(display, "Music Assistant", "not reachable")
             time.sleep(2.0)
+    elif backend.is_simple():
+        # Simple mode: no Spotify login, only the box's own player.
+        if _player_needs_setup():
+            from spotifactory.tasks.reauth import PlayerLoginTask
+            first_task_class = PlayerLoginTask
     elif not _has_valid_token():
         print("[startup] no valid Spotify token — opening Connect Spotify", flush=True)
         from spotifactory.tasks.reauth import FirstBootLoginTask

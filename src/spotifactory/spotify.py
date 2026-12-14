@@ -703,3 +703,33 @@ def tag_targets() -> list[dict]:
             name = "This playlist"
         targets.append({"uri": context["uri"], "label": f"Playlist: {name}"})
     return targets
+
+
+def playlist_info() -> dict | None:
+    """Print Playlist: the playlist playing now (see backend.playlist_info).
+    Auto playlists (Discover Weekly, Daily Mix, radio) aren't readable
+    through the Web API: they get the current track's cover, unlabelled."""
+    sp = get_client()
+    playback = sp.current_playback()
+    context = (playback or {}).get("context")
+    if not context or context.get("type") != "playlist":
+        return None
+    playlist_uri = context["uri"]
+    pl = None
+    try:
+        # sp.playlist() adds additional_types=track, which 404s on
+        # auto-generated playlists; _get avoids it.
+        pl = sp._get(f"playlists/{playlist_uri.split(':')[-1]}")
+    except Exception as e:
+        if "404" not in str(e):
+            raise
+    if pl is not None:
+        images = pl.get("images") or []
+        return {"name": pl.get("name", "Unknown Playlist"), "uri": playlist_uri,
+                "image_url": images[0]["url"] if images else None,
+                "owner": (pl.get("owner") or {}).get("display_name", ""), "labelled": True}
+    item = playback.get("item") or {}
+    album_images = (item.get("album") or {}).get("images") or []
+    return {"name": "Auto Playlist", "uri": playlist_uri,
+            "image_url": album_images[0]["url"] if album_images else None,
+            "owner": item.get("name", ""), "labelled": False}

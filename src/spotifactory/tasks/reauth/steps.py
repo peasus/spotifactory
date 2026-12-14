@@ -43,7 +43,10 @@ class QRAuthStep(Step):
         from spotifactory.spotify import SCOPES
         from spotifactory import player_login
         from spotifactory.auth_server import _poll_for_code, _post_register, new_key_request
+        from spotifactory import backend
 
+        if backend.is_simple():
+            return Continue()     # simple mode: no Spotify login, just the speaker key
         self.status = "Preparing..."
         relay_url = os.environ["RELAY_URL"].rstrip("/")
         session_id = uuid.uuid4().hex[:8]
