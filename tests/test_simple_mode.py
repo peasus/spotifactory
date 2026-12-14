@@ -97,7 +97,7 @@ def test_tag_for_another_album_starts_it(soloist):
 def test_tag_for_the_loaded_album_resumes(soloist):
     soloist.state = dict(ALBUM_STATE, status="paused")
     sb.play_tag("spotify:album:a1")
-    assert soloist.commands() == ["resume"]
+    assert soloist.sent[-1] == ("play", {})
 
 
 def test_tag_wakes_the_box_when_it_isnt_the_playing_device(soloist):

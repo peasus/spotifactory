@@ -305,7 +305,7 @@ def _start(uri: str | None) -> None:
     if uri and not _in_context(state, uri):
         _command("play", uri=uri)
     else:
-        _command("resume")
+        resume()
 
 
 def play_tag(uri: str) -> TagPlay:
@@ -357,7 +357,7 @@ def pause_if_local() -> bool:
 
 
 def resume() -> None:
-    _command("resume")
+    _command("play")          # play with no link resumes what's loaded
 
 
 def next_track() -> None:
