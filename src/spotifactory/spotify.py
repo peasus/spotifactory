@@ -518,6 +518,11 @@ def play_tag(uri: str) -> TagPlay:
         verb = "resume" if in_context else "start"
 
         chosen = get_active_device()
+        box_chosen = chosen is not None and _is_box_player({"name": chosen.name})
+        if box_chosen:
+            # The box's own speaker was picked in Choose Speaker (on older
+            # boxes, by its old player's id): play through Soloist below.
+            chosen = None
         if chosen is not None:
             label = chosen.name or "Chosen speaker"
             dev_id = resolve_chosen_device(chosen)
@@ -548,7 +553,14 @@ def play_tag(uri: str) -> TagPlay:
             network_speakers.after_play()
             return TagPlay()
 
-        # Soloist not logged in yet: whatever Spotify is playing on.
+        from spotifactory import player_login
+        if box_chosen or (player_login.installed() and player_login.has_key()):
+            # The box's player is set up but nobody has picked it in a
+            # Spotify app yet, so Spotify doesn't list it.
+            print("[home] Soloist isn't signed in: pick Spotifactory in the Spotify app", flush=True)
+            return TagPlay(("Pick Spotifactory", "in Spotify app"))
+
+        # No player on the box: whatever Spotify is playing on.
         dev = get_playback_device()
         if dev.restricted and dev.device_id and connect_available():
             # Sonos S2 playing already: start the tag there through the

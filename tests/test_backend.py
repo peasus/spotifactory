@@ -142,6 +142,42 @@ class TestSpotifyPlayTag:
              patch.object(spotify, "resolve_chosen_device", return_value=None):
             assert spotify.play_tag("spotify:album:a").message == ("Kitchen Echo", "not available")
 
+    def test_box_chosen_but_its_player_not_signed_in(self):
+        # A box upgraded from Raspotify keeps "Spotifactory" (the old player's
+        # id) as its chosen speaker; Soloist isn't listed until someone picks
+        # the box in a Spotify app.
+        from spotifactory import spotify
+        chosen = spotify.ChosenDevice("old-librespot-id", "Spotifactory")
+        with patch.object(spotify, "get_current_context", return_value=(None, None)), \
+             patch.object(spotify, "get_active_device", return_value=chosen), \
+             patch.object(spotify, "resolve_chosen_device") as resolve, \
+             patch.object(spotify, "find_device_by_name", return_value=None):
+            result = spotify.play_tag("spotify:album:a")
+        assert result.message == ("Pick Spotifactory", "in Spotify app")
+        resolve.assert_not_called()
+
+    def test_box_chosen_plays_on_its_player(self):
+        from spotifactory import spotify
+        chosen = spotify.ChosenDevice("old-librespot-id", "Spotifactory")
+        with patch.object(spotify, "get_current_context", return_value=(None, None)), \
+             patch.object(spotify, "get_active_device", return_value=chosen), \
+             patch.object(spotify, "find_device_by_name", return_value={"id": "soloist"}), \
+             patch.object(spotify, "get_client"), \
+             patch("spotifactory.network_speakers.route_audio"), \
+             patch("spotifactory.network_speakers.after_play"), \
+             patch.object(spotify, "start_playback") as start:
+            assert spotify.play_tag("spotify:album:a").message is None
+        start.assert_called_once_with("soloist", "spotify:album:a", restricted=None)
+
+    def test_key_saved_but_nobody_picked_the_box(self):
+        from spotifactory import spotify
+        with patch.object(spotify, "get_current_context", return_value=(None, None)), \
+             patch.object(spotify, "get_active_device", return_value=None), \
+             patch.object(spotify, "find_device_by_name", return_value=None), \
+             patch("spotifactory.player_login.installed", return_value=True), \
+             patch("spotifactory.player_login.has_key", return_value=True):
+            assert spotify.play_tag("spotify:album:a").message == ("Pick Spotifactory", "in Spotify app")
+
 
 class _IdleStep(Step):
     def __init__(self) -> None:
