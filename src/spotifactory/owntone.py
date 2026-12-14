@@ -99,10 +99,14 @@ def speakers(chosen_id: str | None = None) -> list[dict]:
 
 
 def route_audio() -> bool:
-    """Point the box's audio at OwnTone's pipe."""
+    """Point the box's audio at OwnTone's pipe. The pipe has no clock of its
+    own: with nothing else playing, PipeWire barely wrote into it and OwnTone
+    got no audio ("Source is not providing sufficient data"), so Cast speakers
+    played an empty stream. The system clock paces it in real time."""
     ok = audio_route.ensure_sink(SINK, "module-pipe-sink", f"file={_pipe()}",
                                  "format=s16le", "rate=44100", "channels=2",
-                                 "sink_properties=device.description=Network_speaker")
+                                 "sink_properties=device.description=Network_speaker",
+                                 "use_system_clock_for_timing=yes")
     return ok and audio_route.route_to(SINK)
 
 
