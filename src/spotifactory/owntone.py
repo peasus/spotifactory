@@ -144,8 +144,18 @@ def deselect_all() -> None:
 
 def play() -> None:
     """Start the player. With no speaker of its own selected (a Cast speaker
-    pulling /stream.mp3), OwnTone leaves the pipe paused until asked."""
+    pulling /stream.mp3), OwnTone leaves the pipe paused until asked.
+
+    Once OwnTone has been paused on purpose (a pause request, or a speaker's
+    own pause button), "play" answers 204 but stays paused on the old pipe
+    item, and new audio in the pipe doesn't start it either: the speaker
+    gets nothing (reproduced 3 of 3 on a box, 2026-12-15). Stopping first
+    starts a fresh pipe item, which always plays. A pause OwnTone makes by
+    itself when the pipe runs dry resumes on its own and isn't affected."""
     try:
+        state = (_request("GET", "/api/player") or {}).get("state")
+        if state == "pause":
+            _request("PUT", "/api/player/stop")
         _request("PUT", "/api/player/play")
     except OwnToneError as e:
         print(f"[owntone] play: {e}", flush=True)

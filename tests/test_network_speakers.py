@@ -344,3 +344,31 @@ def test_nothing_to_forget_when_they_are_on(env):
     with patch.object(network_speakers, "release") as release:
         network_speakers.forget_if_disabled()
     release.assert_not_called()
+
+
+def _player(state):
+    calls = []
+
+    def request(method, path, body=None):
+        calls.append((method, path))
+        return {"state": state} if path == "/api/player" else None
+    return request, calls
+
+
+def test_play_after_a_pause_restarts_owntone():
+    """Paused on purpose, OwnTone answers "play" but stays paused on its old
+    pipe item; stopping first starts a fresh one."""
+    from spotifactory import owntone
+    request, calls = _player("pause")
+    with patch.object(owntone, "_request", request):
+        owntone.play()
+    assert calls[1:] == [("PUT", "/api/player/stop"), ("PUT", "/api/player/play")]
+
+
+@pytest.mark.parametrize("state", ["stop", "play"])
+def test_play_from_stopped_or_playing_just_plays(state):
+    from spotifactory import owntone
+    request, calls = _player(state)
+    with patch.object(owntone, "_request", request):
+        owntone.play()
+    assert calls[1:] == [("PUT", "/api/player/play")]
