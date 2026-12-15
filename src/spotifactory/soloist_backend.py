@@ -45,11 +45,18 @@ class SoloistError(Exception):
 # ---------------------------------------------------------------------------
 # Commands are {"type": "command", "command": <name>, ...fields}. Events and
 # answers are {"type": <kind>, ...}; get_state is answered with a
-# "playback_state" message.
+# "playback_state" message. Soloist also sends messages nobody asked for: a
+# playback_state as soon as you connect, and one for every change.
 
 def _ws_url() -> str:
     from spotifactory import player_login
     return f"ws://{player_login.WS_ADDR}"
+
+
+def _waiting(ws) -> bool:
+    """A message has already arrived on `ws`."""
+    import select
+    return bool(select.select([ws.sock], [], [], 0)[0])
 
 
 class _Client:
@@ -77,6 +84,12 @@ class _Client:
 
     def _exchange(self, message: dict, answer: str | None) -> dict | None:
         ws = self._ws or self._connect()
+        # Throw away what came in since last time. Otherwise an old
+        # playback_state is taken for the answer, and every reading after it
+        # is one behind (play/pause then does the opposite).
+        while _waiting(ws):
+            if not ws.recv():
+                raise ConnectionError("Soloist closed the connection")
         ws.send(json.dumps(message))
         if answer is None:
             return None
@@ -290,15 +303,25 @@ def get_now_playing(include_paused: bool = False) -> NowPlayingInfo | None:
     )
 
 
+# The tag this box last played, so putting it back during the autoplay that
+# followed its album carries on with the autoplay (as in spotify.py).
+_last_tag_uri: str | None = None
+
+
 def _in_context(state: dict, uri: str) -> bool:
-    """`uri` (an album or playlist) is what Soloist has loaded."""
-    if (state.get("context") or {}).get("uri") == uri:
+    """`uri` (an album or playlist) is what Soloist has loaded, or it's the
+    last tag and Soloist is on the autoplay after it. The current track being
+    on the album isn't enough: it may be playing from a playlist."""
+    context = str((state.get("context") or {}).get("uri") or "")
+    if context == uri:
         return True
-    return _album(state.get("item") or {}).get("uri") == uri and uri.startswith("spotify:album:")
+    loaded = bool((state.get("item") or {}).get("uri"))
+    return uri == _last_tag_uri and loaded and not context.startswith("spotify:album:")
 
 
 def _start(uri: str | None) -> None:
     """Make the box the playing device, then play `uri` (None: resume)."""
+    global _last_tag_uri
     state = get_state()
     if not state.get("is_active"):
         _command("activate")
@@ -306,6 +329,8 @@ def _start(uri: str | None) -> None:
         _command("play", uri=uri)
     else:
         resume()
+    if uri:
+        _last_tag_uri = uri
 
 
 def play_tag(uri: str) -> TagPlay:
