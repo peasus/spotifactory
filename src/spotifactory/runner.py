@@ -27,8 +27,11 @@ _MENU_IDLE_SECS = 60.0
 _SCROLL_X = 125           # scrollbar occupies x 125-127 on the 128 px display
 
 # Menu action -> (systemctl verb, what the screen says meanwhile). Needs the
-# passwordless sudo rule for these from deploy/setup.sh.
-_POWER = {"reboot": ("reboot", "Rebooting..."), "shutdown": ("poweroff", "Shutting down...")}
+# passwordless sudo rule for these from deploy/setup.sh. A reboot on a Zero 2 W
+# takes about a minute before the boot logo shows, so say so: a blank screen
+# for that long looks like the box turned off.
+_POWER = {"reboot": ("reboot", "Rebooting...", "Back in ~1 minute"),
+          "shutdown": ("poweroff", "Shutting down...", "")}
 
 # The auto-updater (deploy/update.sh) and the app talk through files here: the
 # app's heartbeat (is it up, and is someone using it), a request for an
@@ -526,12 +529,19 @@ class Runner:
 
     def _power(self, action: str) -> None:
         """Reboot or power off the Pi. Off the Pi (the simulator), just say so."""
-        verb, label = _POWER[action]
+        verb, label, note = _POWER[action]
         if not sys.platform.startswith("linux"):
             print(f"[runner] {action}: not on the Pi, ignoring", flush=True)
             self._show(label, "(simulator: no)", 2.0)
             return
-        self._show(label, "")
+        self._show(label, note)
+        if action == "reboot":
+            # Leave the message up while the app is stopped and the Pi restarts
+            # (the boot logo replaces it); otherwise the screen goes blank on
+            # exit. Not for shutdown: there a blank screen means it's off.
+            device = getattr(self.display, "device", None)
+            if device is not None:
+                device.persist = True
         try:
             # -n: fail at once rather than wait for a password nobody can type
             result = subprocess.run(["sudo", "-n", "systemctl", verb],
@@ -541,6 +551,9 @@ class Runner:
             error = str(e)
         if error:
             print(f"[runner] {action} failed: {error}", flush=True)
+            device = getattr(self.display, "device", None)
+            if device is not None:
+                device.persist = False
             self._show(f"Couldn't {'reboot' if action == 'reboot' else 'shut down'}", "Run setup.sh again", 5.0)
 
     def _busy(self) -> bool:
@@ -586,30 +599,51 @@ class Runner:
         self._show("Checking for", "updates...")
 
         def work() -> None:
-            try:
-                state_dir().mkdir(parents=True, exist_ok=True)
-                (state_dir() / "update-requested").touch()
+            self._message = (*self._run_updater(), time.monotonic() + 5.0)    # the main loop draws it
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _run_updater(self) -> tuple[str, str]:
+        """Start the updater and wait for it; return what to say about it.
+
+        Only a status the updater wrote during this run counts: the file is
+        cleared first, since an older one (say "updated" from last night)
+        would be misread. If the updater was already running (the nightly
+        timer), systemctl waits for that run, which may not have seen our
+        request and so may have stopped because the box was in use: our
+        request is then still there, so start it once more."""
+        state = state_dir()
+        status, request = state / "update-status", state / "update-requested"
+        error = ""
+        try:
+            state.mkdir(parents=True, exist_ok=True)
+            status.unlink(missing_ok=True)
+            request.touch()
+            for _ in range(2):
                 result = subprocess.run(["sudo", "-n", "systemctl", "start", "spotifactory-update"],
                                         capture_output=True, text=True, timeout=900)
                 error = result.stderr.strip() if result.returncode else ""
-            except Exception as e:
-                error = str(e)
-            try:
-                words = (state_dir() / "update-status").read_text().split()
-            except OSError:
-                words = []
-            if words[:1] == ["current"]:
-                note = ("Up to date", words[1] if len(words) > 1 else "")
-            elif words[:2] == ["rolled", "back"]:
-                note = ("Update failed", "kept the old one")
-            elif words[:1] == ["error"]:
-                note = ("Couldn't update", "no internet?")
-            else:
-                print(f"[runner] update: {error or words}", flush=True)
-                note = ("Couldn't update", "Run setup.sh again")
-            self._message = (*note, time.monotonic() + 5.0)    # the main loop draws it
-
-        threading.Thread(target=work, daemon=True).start()
+                if not request.exists() or status.exists() or "password" in error:
+                    break
+        except Exception as e:
+            error = str(e)
+        try:
+            words = status.read_text().split()
+        except OSError:
+            words = []
+        if words[:1] == ["current"]:
+            return ("Up to date", words[1] if len(words) > 1 else "")
+        if words[:1] == ["updated"]:
+            return ("Updated", words[1] if len(words) > 1 else "")
+        if words[:2] == ["rolled", "back"]:
+            return ("Update failed", "kept the old one")
+        if words[:1] == ["error"]:
+            return ("Couldn't update", "no internet?")
+        print(f"[runner] update: {error or words or 'no result'}", flush=True)
+        if "password" in error:
+            # The sudo rule for the updater is missing (box set up before it).
+            return ("Couldn't update", "Run setup.sh again")
+        return ("Couldn't update", "try again later")
 
     def _skip(self, direction: int) -> None:
         """Next (+1) or previous (-1) track. The screen changes now; the

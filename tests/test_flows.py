@@ -126,6 +126,35 @@ class TestRebootShutdownConfirm:
         assert run.call_args.args[0] == ["sudo", "-n", "systemctl", verb]
         assert r._message[0] in ("Rebooting...", "Shutting down...")
 
+    def test_reboot_leaves_its_message_on_screen_while_the_pi_restarts(self):
+        r = _runner()
+        r.display.device.persist = False
+        with patch("spotifactory.runner.sys.platform", "linux"), \
+             patch("spotifactory.runner.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=0, stderr="")
+            self._confirm(r, "Reboot")
+        assert r._message[:2] == ("Rebooting...", "Back in ~1 minute")
+        assert r.display.device.persist is True
+
+    def test_shutdown_lets_the_screen_go_blank(self):
+        r = _runner()
+        r.display.device.persist = False
+        with patch("spotifactory.runner.sys.platform", "linux"), \
+             patch("spotifactory.runner.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=0, stderr="")
+            self._confirm(r, "Shutdown")
+        assert r.display.device.persist is False
+
+    def test_failed_reboot_lets_the_screen_clear_again(self):
+        r = _runner()
+        r.display.device.persist = False
+        with patch("spotifactory.runner.sys.platform", "linux"), \
+             patch("spotifactory.runner.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=1, stderr="sudo: a password is required")
+            self._confirm(r, "Reboot")
+        assert r._message[0] == "Couldn't reboot"
+        assert r.display.device.persist is False
+
     def test_failure_is_shown_not_swallowed(self):
         r = _runner()
         with patch("spotifactory.runner.sys.platform", "linux"), \
@@ -778,26 +807,69 @@ class TestUpdates:
     def test_check_for_updates_asks_the_updater_and_says_up_to_date(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SPOTIFACTORY_STATE", str(tmp_path))
         r = _runner()
-        (tmp_path / "update-status").write_text("current abc1234\n")
+        seen = []
+
+        def updater(*args, **kwargs):
+            seen.append((tmp_path / "update-requested").exists())   # tells update.sh not to wait for idle
+            (tmp_path / "update-requested").unlink()
+            (tmp_path / "update-status").write_text("current abc1234\n")
+            return MagicMock(returncode=0, stderr="")
         with patch("spotifactory.runner.sys.platform", "linux"), \
-             patch("spotifactory.runner.subprocess.run") as run:
-            run.return_value = MagicMock(returncode=0, stderr="")
+             patch("spotifactory.runner.subprocess.run", side_effect=updater) as run:
             labels = [i.label for i in r.nav.current.items]   # the shown ones
             r.nav.current.selected_index = labels.index("Check for Updates")
             r.handle_select()
             assert _wait_for(lambda: r._message and r._message[0] == "Up to date")
         assert run.call_args.args[0] == ["sudo", "-n", "systemctl", "start", "spotifactory-update"]
-        assert (tmp_path / "update-requested").exists()     # tells update.sh not to wait for idle
+        assert seen == [True]
 
     def test_failed_update_is_reported(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SPOTIFACTORY_STATE", str(tmp_path))
         r = _runner()
-        (tmp_path / "update-status").write_text("rolled back abc1234\n")
+
+        def updater(*args, **kwargs):
+            (tmp_path / "update-requested").unlink()
+            (tmp_path / "update-status").write_text("rolled back abc1234\n")
+            return MagicMock(returncode=1, stderr="failed")
         with patch("spotifactory.runner.sys.platform", "linux"), \
-             patch("spotifactory.runner.subprocess.run") as run:
-            run.return_value = MagicMock(returncode=1, stderr="failed")
+             patch("spotifactory.runner.subprocess.run", side_effect=updater):
             r._check_for_updates()
             assert _wait_for(lambda: r._message and r._message[0] == "Update failed")
+
+    def test_old_status_from_an_earlier_run_is_not_reported(self, tmp_path, monkeypatch):
+        """Andy, 2026-12-15: Check for Updates said "Run setup.sh again" when the
+        updater was already busy with the nightly run, which stopped because the
+        box was in use and left last night's "updated" status in place."""
+        monkeypatch.setenv("SPOTIFACTORY_STATE", str(tmp_path))
+        r = _runner()
+        (tmp_path / "update-status").write_text("updated abc1234\n")
+        calls = []
+
+        def updater(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:          # our own run: it sees the request
+                (tmp_path / "update-requested").unlink()
+                (tmp_path / "update-status").write_text("current def5678\n")
+            return MagicMock(returncode=0, stderr="")   # 1st: the nightly run, "in use", no status
+        with patch("spotifactory.runner.subprocess.run", side_effect=updater):
+            assert r._run_updater() == ("Up to date", "def5678")
+        assert len(calls) == 2
+
+    def test_no_result_says_try_again_not_setup(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("SPOTIFACTORY_STATE", str(tmp_path))
+        r = _runner()
+        (tmp_path / "update-status").write_text("updated abc1234\n")
+        with patch("spotifactory.runner.subprocess.run",
+                   return_value=MagicMock(returncode=1, stderr="Job failed")):
+            assert r._run_updater() == ("Couldn't update", "try again later")
+
+    def test_missing_sudo_rule_says_run_setup(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("SPOTIFACTORY_STATE", str(tmp_path))
+        r = _runner()
+        with patch("spotifactory.runner.subprocess.run",
+                   return_value=MagicMock(returncode=1, stderr="sudo: a password is required")) as run:
+            assert r._run_updater() == ("Couldn't update", "Run setup.sh again")
+        assert run.call_count == 1
 
     def test_heartbeat_says_idle_or_busy_under_systemd_only(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SPOTIFACTORY_STATE", str(tmp_path))

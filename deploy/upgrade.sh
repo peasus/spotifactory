@@ -106,6 +106,12 @@ if command -v owntone > /dev/null; then
   install -d -o owntone -g owntone /var/cache/owntone
   chown -R owntone:owntone /var/cache/owntone
   touch /var/log/owntone.log && chown owntone:owntone /var/log/owntone.log
+  # Don't hold up a reboot or shutdown for 90 s (deploy/owntone-stop.conf).
+  install -d /etc/systemd/system/owntone.service.d
+  if ! cmp -s "$REPO_DIR/deploy/owntone-stop.conf" /etc/systemd/system/owntone.service.d/spotifactory-stop.conf; then
+    install -m 644 "$REPO_DIR/deploy/owntone-stop.conf" /etc/systemd/system/owntone.service.d/spotifactory-stop.conf
+    systemctl daemon-reload
+  fi
   # Speakers missed while multicast was being dropped show up after a restart.
   OWNTONE_RESTART="$WIFI_POWERSAVE_WAS_ON"
   if ! cmp -s "$REPO_DIR/deploy/owntone.conf" /etc/owntone.conf; then
