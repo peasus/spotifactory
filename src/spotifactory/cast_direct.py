@@ -5,7 +5,8 @@ so the box plays the music itself (Soloist, as for its Bluetooth speaker)
 and casts that audio:
 
     Soloist -> PipeWire pipe sink -> OwnTone (owntone.py)
-              -> http://<box>:3689/stream.mp3 <- Cast speaker or group
+              -> http://<box>:3689/stream.mp3 -> head-start buffer (cast_buffer.py)
+              -> http://<box>:3690/stream.mp3 <- Cast speaker or group
                  (Google's standard media player, started with pychromecast)
 
 Speakers are found with a "legacy unicast" mDNS query: one sent from an
@@ -229,7 +230,10 @@ def _box_ip(towards: str) -> str:
 
 
 def stream_url(host: str) -> str:
-    return f"http://{_box_ip(host)}:{STREAM_PORT}{STREAM_PATH}"
+    """The stream a speaker is given: OwnTone's, through the head-start
+    buffer (cast_buffer.py) so the speaker starts with seconds in hand."""
+    from spotifactory import cast_buffer
+    return cast_buffer.url(_box_ip(host))
 
 
 # --- Casting -------------------------------------------------------------------
@@ -261,8 +265,10 @@ def play(device_id: str, name: str = "") -> None:
     from spotifactory import owntone
     if not owntone.route_audio():
         raise RuntimeError("couldn't route audio to OwnTone")
+    from spotifactory import cast_buffer
     owntone.deselect_all()                 # OwnTone's own speakers stay quiet
     owntone.play()
+    cast_buffer.start()
     host, port, uuid = _resolve(device_id, name)
     cc = _connect(host, port, uuid, name)
     try:
@@ -271,6 +277,11 @@ def play(device_id: str, name: str = "") -> None:
         for attempt in (1, 2):
             if _playing(mc, url):
                 break
+            # A head start of the new audio only (not the end of whatever
+            # played before), then the speaker gets it all at once.
+            cast_buffer.reset()
+            if not cast_buffer.wait_ready():
+                print("[cast] OwnTone's stream is slow to fill; casting anyway", flush=True)
             print(f"[cast] {name or host}: playing {url}"
                   + (" (again)" if attempt > 1 else ""), flush=True)
             mc.play_media(url, "audio/mpeg", stream_type="LIVE", title="Spotifactory")

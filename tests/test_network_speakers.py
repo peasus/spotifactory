@@ -34,6 +34,17 @@ def env(monkeypatch, tmp_path):
     return monkeypatch
 
 
+@pytest.fixture(autouse=True)
+def no_cast_buffer(monkeypatch):
+    """The head-start buffer's server and its wait stay out of these tests."""
+    from spotifactory import cast_buffer
+    calls = []
+    monkeypatch.setattr(cast_buffer, "start", lambda: calls.append("start"))
+    monkeypatch.setattr(cast_buffer, "reset", lambda: calls.append("reset"))
+    monkeypatch.setattr(cast_buffer, "wait_ready", lambda timeout=0: calls.append("ready") or True)
+    return calls
+
+
 def _api(outputs=OUTPUTS):
     calls = []
 
@@ -182,7 +193,7 @@ def test_cast_play_routes_audio_and_starts_owntone(env):
     assert pactl.default == owntone.SINK and pactl.moved == [owntone.SINK]
     assert ("PUT", "/api/outputs/set", {"outputs": []}) in calls    # OwnTone's speakers stay off
     url = cc.media_controller.play_media.call_args[0][0]
-    assert url == "http://192.168.86.229:3689/stream.mp3"
+    assert url == "http://192.168.86.229:3690/stream.mp3"
     assert calls[-1] == ("PUT", "/api/player/play", None)
     # OwnTone plays before the speaker is told to fetch the stream, so it isn't empty.
     first_play = calls.index(("PUT", "/api/player/play", None))
@@ -221,7 +232,7 @@ def test_cast_play_leaves_a_speaker_already_playing_the_stream(env):
     from spotifactory import cast_direct
     request, _ = _api()
     cc = MagicMock()
-    cc.media_controller.status.content_id = "http://192.168.86.229:3689/stream.mp3"
+    cc.media_controller.status.content_id = "http://192.168.86.229:3690/stream.mp3"
     cc.media_controller.status.player_state = "PLAYING"
     a, b, c, d = _cast_env(cc, request)
     with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
@@ -372,3 +383,59 @@ def test_play_from_stopped_or_playing_just_plays(state):
     with patch.object(owntone, "_request", request):
         owntone.play()
     assert calls[1:] == [("PUT", "/api/player/play")]
+
+
+def test_cast_waits_for_a_head_start_of_new_audio(env, no_cast_buffer):
+    from spotifactory import cast_direct
+    request, _ = _api()
+    cc = MagicMock()
+    cc.media_controller.status = None
+    order = no_cast_buffer
+    cc.media_controller.play_media.side_effect = lambda *a, **k: order.append("cast")
+    a, b, c, d = _cast_env(cc, request)
+    with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
+        cast_direct.play(GROUP_ID, "Kitchen group")
+    assert order[:4] == ["start", "reset", "ready", "cast"]
+
+
+def test_buffer_hands_a_new_reader_what_it_kept():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=10)
+    buf.add(b"\x00\x00\xff\xfbabcdefghijkl")    # only the last 10 bytes are kept
+    pos = buf.oldest()
+    chunk, pos = buf.read_from(pos)
+    assert chunk == b"cdefghijkl"                # no frame sync kept: from the oldest byte
+    buf.add(b"\xff\xfbXY")
+    chunk, pos = buf.read_from(pos)
+    assert chunk == b"\xff\xfbXY"
+
+
+def test_buffer_new_reader_starts_on_a_frame():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=100)
+    buf.add(b"junk\xff\xfbframe")
+    chunk, _ = buf.read_from(buf.oldest())
+    assert chunk == b"\xff\xfbframe"
+
+
+def test_buffer_reset_waits_for_new_audio():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=4)
+    buf.add(b"oldold")
+    buf.reset()
+    assert not buf.wait_for(4, timeout=0.05)
+    buf.add(b"new!")
+    assert buf.wait_for(4, timeout=0.05)
+    chunk, _ = buf.read_from(buf.oldest())
+    assert chunk == b"new!"
+
+
+def test_a_reader_left_behind_by_reset_follows_new_audio():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=4)
+    buf.add(b"old!")
+    _, pos = buf.read_from(buf.oldest())
+    buf.reset()
+    buf.add(b"new!")
+    chunk, _ = buf.read_from(pos)
+    assert chunk == b"new!"

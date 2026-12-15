@@ -79,9 +79,22 @@ speakers to use, for people setting up a box, is on the
   change in Google Home moves the Spotify slider too. AirPlay volumes still
   stack (Spotify's, then the speaker's).
 
+## Cast head start (`cast_buffer.py`)
+
+OwnTone's `/stream.mp3` is live, so a speaker that connects gets audio only as
+fast as it plays. A Chromecast Audio on a friend's mesh wifi then buffered for
+~20 s before making a sound and ran ~24 s behind. The box now serves the stream
+itself on port 3690, keeping the last 8 s: casting waits for 8 s of the *new*
+audio, then the speaker gets it all at once. Measured 2026-12-15: sound in 2.5 s
+after the cast (about 10 s after the tag), and with a 2 s wifi outage every 30 s
+the speaker's buffer never fell below 4.4 s (the live stream came up 6.8 s
+short). AirPlay can't do this: OwnTone's AirPlay buffer is fixed at ~2 s, so a
+wifi outage longer than that skips.
+
 ## Limits
 
-- Cast lags a few seconds (the stream is buffered); AirPlay about 2 seconds.
+- Cast starts about 10 seconds after a tag (the speaker is handed an 8 s head
+  start, see below); AirPlay about 2 seconds.
 - The Spotify app shows "Playing on Spotifactory", not the speaker's name.
 - One speaker (or one Cast group) at a time.
 - AirPlay speakers that want a PIN or password (Apple TV, HomePods with access
