@@ -23,6 +23,8 @@ class FakeZone:
         self.state = "STOPPED"
         self.play_mode = "NORMAL"
         self.fail_with: Exception | None = None
+        self.queue: list = []
+        self.source = "x-rincon-queue:RINCON_1#0"
         self.track = {
             "title": "Track", "artist": "Artist", "album": "Album",
             "album_art": "http://10.0.0.5:1400/getaa?u=x", "position": "0:01:05",
@@ -35,7 +37,7 @@ class FakeZone:
             raise self.fail_with
         self.calls.append((name,) + args)
 
-    def clear_queue(self): self._do("clear_queue")
+    def clear_queue(self): self._do("clear_queue"); self.queue = []
     def play_from_queue(self, i): self._do("play_from_queue", i); self.state = "PLAYING"
     def play(self): self._do("play"); self.state = "PLAYING"
     def pause(self): self._do("pause"); self.state = "PAUSED_PLAYBACK"
@@ -51,6 +53,21 @@ class FakeZone:
     def get_current_track_info(self):
         return dict(self.track)
 
+    def get_current_media_info(self):
+        return {"uri": self.source}
+
+    @property
+    def queue_size(self):
+        return len(self.queue)
+
+    def get_queue(self, start, count):
+        return [FakeItem(u) for u in self.queue[start:start + count]]
+
+
+class FakeItem:
+    def __init__(self, uri):
+        self.resources = [type("Res", (), {"uri": uri})()]
+
 
 class FakeShareLink:
     queued: list = []
@@ -62,6 +79,7 @@ class FakeShareLink:
         if self.zone.fail_with:
             raise self.zone.fail_with
         FakeShareLink.queued.append(uri)
+        self.zone.queue += [f"x-sonos-spotify:{uri}:{i}" for i in range(10)]
         return 1
 
 
@@ -249,3 +267,28 @@ def test_the_first_minute_is_logged(zone, monkeypatch, capsys):
     sonos_direct._watch(zone, ALBUM, 7)
     out = capsys.readouterr().out
     assert "TRANSITIONING (OK)" in out and "STOPPED (OK)" in out
+
+
+def test_tag_restarts_its_album_after_the_sonos_app_played_something_else(zone, no_spotify):
+    """Like gukebox: music started from the Sonos app while the tag was off
+    must not be resumed by putting the tag back."""
+    from spotifactory import backend
+    _choose(zone)
+    backend.play_tag(ALBUM)
+    backend.stop_tag()
+    zone.queue = ["x-sonos-spotify:spotify:track:OTHER"]   # Sonos app replaced the queue
+    zone.state = "PAUSED_PLAYBACK"
+    zone.calls.clear()
+    backend.play_tag(ALBUM)
+    assert zone.calls == [("clear_queue",), ("play_from_queue", 0)]
+
+
+def test_tag_restarts_its_album_after_radio_or_tv(zone, no_spotify):
+    from spotifactory import backend
+    _choose(zone)
+    backend.play_tag(ALBUM)
+    backend.stop_tag()
+    zone.source = "x-sonos-htastream:RINCON_1:spdif"
+    zone.calls.clear()
+    backend.play_tag(ALBUM)
+    assert zone.calls == [("clear_queue",), ("play_from_queue", 0)]

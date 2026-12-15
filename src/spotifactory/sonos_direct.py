@@ -177,12 +177,13 @@ def _explain(e: Exception) -> SonosError:
 
 _lock = threading.Lock()
 _last_uri: str | None = None          # the album/playlist last queued from a tag
+_queue_mark: tuple | None = None      # (size, first item) of the queue that tag made
 
 
 def _queue_and_play(uri: str) -> None:
     """Replace the Sonos queue with `uri` (spotify:album:…, :playlist:…,
     :track:…) and play it from the top."""
-    global _last_uri
+    global _last_uri, _queue_mark
     from soco.plugins.sharelink import ShareLinkPlugin
     coordinator = _coordinator()
     try:
@@ -192,6 +193,7 @@ def _queue_and_play(uri: str) -> None:
     except Exception as e:
         raise _explain(e) from e
     _last_uri = uri
+    _queue_mark = _mark(coordinator)
     print(f"[sonos] queued {uri} on {coordinator.player_name!r}", flush=True)
     _watch_start(coordinator, uri)
 
@@ -229,6 +231,33 @@ def _watch(coordinator, uri: str, number: int) -> None:
         time.sleep(_WATCH_POLL_SECS)
 
 
+def _mark(coordinator) -> tuple | None:
+    """What the queue looks like now: its size and first item. None if the
+    Sonos won't say."""
+    try:
+        first = coordinator.get_queue(0, 1)
+        item = first[0].resources[0].uri if len(first) else None
+        return (coordinator.queue_size, item)
+    except Exception as e:
+        print(f"[sonos] queue: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
+def _still_ours() -> bool:
+    """Is the Sonos still on the queue the last tag made? Someone may have
+    played something else from the Sonos app while the tag was off; then the
+    tag should start its album again, not resume their music (as gukebox does)."""
+    coordinator = _coordinator()
+    try:
+        source = coordinator.get_current_media_info().get("uri", "")
+    except Exception as e:
+        print(f"[sonos] media info: {type(e).__name__}: {e}", flush=True)
+        return False
+    if not source.startswith("x-rincon-queue:"):
+        return False                     # playing radio, line-in, TV, AirPlay...
+    return _queue_mark is not None and _mark(coordinator) == _queue_mark
+
+
 def _state() -> str:
     """PLAYING, PAUSED_PLAYBACK, STOPPED or TRANSITIONING."""
     try:
@@ -253,7 +282,7 @@ def play_tag(uri: str) -> TagPlay:
     name = (chosen() or ("", "Sonos"))[1] or "Sonos"
     with _lock:
         try:
-            if uri == _last_uri and _state() == "PAUSED_PLAYBACK":
+            if uri == _last_uri and _state() == "PAUSED_PLAYBACK" and _still_ours():
                 _call("play")
                 print(f"[sonos] resumed {uri} on {name!r}", flush=True)
             else:
