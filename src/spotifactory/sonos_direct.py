@@ -177,12 +177,33 @@ def _explain(e: Exception) -> SonosError:
 
 _lock = threading.Lock()
 _last_uri: str | None = None          # the album/playlist last queued from a tag
+_last_loaded: tuple[str, str] | None = None     # what that left on the Sonos (_loaded)
+
+
+def _loaded(coordinator) -> tuple[str, str] | None:
+    """(source, first queued item) on the Sonos, or None if it won't say."""
+    try:
+        queue = coordinator.get_queue(max_items=1)
+        source = coordinator.get_current_media_info()["uri"]
+        return source, queue[0].get_uri() if queue else ""
+    except Exception as e:
+        print(f"[sonos] reading the queue: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
+def _still_loaded() -> bool:
+    """False if something else was put on the Sonos (from the Sonos or Spotify
+    app) since the last tag. Songs added after the tag's are fine."""
+    if _last_loaded is None:
+        return True
+    now = _loaded(_coordinator())
+    return now is None or now == _last_loaded
 
 
 def _queue_and_play(uri: str) -> None:
     """Replace the Sonos queue with `uri` (spotify:album:…, :playlist:…,
     :track:…) and play it from the top."""
-    global _last_uri
+    global _last_uri, _last_loaded
     from soco.plugins.sharelink import ShareLinkPlugin
     coordinator = _coordinator()
     try:
@@ -192,6 +213,7 @@ def _queue_and_play(uri: str) -> None:
     except Exception as e:
         raise _explain(e) from e
     _last_uri = uri
+    _last_loaded = _loaded(coordinator)
     print(f"[sonos] queued {uri} on {coordinator.player_name!r}", flush=True)
     _watch_start(coordinator, uri)
 
@@ -253,7 +275,7 @@ def play_tag(uri: str) -> TagPlay:
     name = (chosen() or ("", "Sonos"))[1] or "Sonos"
     with _lock:
         try:
-            if uri == _last_uri and _state() == "PAUSED_PLAYBACK":
+            if uri == _last_uri and _state() == "PAUSED_PLAYBACK" and _still_loaded():
                 _call("play")
                 print(f"[sonos] resumed {uri} on {name!r}", flush=True)
             else:
