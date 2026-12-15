@@ -340,7 +340,7 @@ def test_sudo_rule_covers_every_power_action():
     must be in the passwordless rule, or the item silently does nothing."""
     from spotifactory.runner import _POWER
     rule = (Path(__file__).parent.parent / "deploy" / "sudoers.sh").read_text()
-    for verb, _ in _POWER.values():
+    for verb, *_ in _POWER.values():
         assert f'"/usr/bin/systemctl {verb}"' in rule, verb
     assert '"/usr/bin/systemctl start spotifactory-update"' in rule      # Check for Updates
 
@@ -396,3 +396,11 @@ class TestPollForCode:
                                 ConnectionResetError(), ok]), \
              patch("time.sleep"):
             assert mod._poll_for_code("https://relay", "s1", timeout=60) == "abc"
+
+
+def test_owntone_cannot_hold_up_a_reboot():
+    """OwnTone once took systemd's full 90 s to stop during a menu reboot, so
+    the box looked off; upgrade.sh caps its stop time."""
+    root = Path(__file__).parent.parent / "deploy"
+    assert "TimeoutStopSec=5" in (root / "owntone-stop.conf").read_text()
+    assert "owntone.service.d/spotifactory-stop.conf" in (root / "upgrade.sh").read_text()

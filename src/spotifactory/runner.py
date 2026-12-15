@@ -27,8 +27,11 @@ _MENU_IDLE_SECS = 60.0
 _SCROLL_X = 125           # scrollbar occupies x 125-127 on the 128 px display
 
 # Menu action -> (systemctl verb, what the screen says meanwhile). Needs the
-# passwordless sudo rule for these from deploy/setup.sh.
-_POWER = {"reboot": ("reboot", "Rebooting..."), "shutdown": ("poweroff", "Shutting down...")}
+# passwordless sudo rule for these from deploy/setup.sh. A reboot on a Zero 2 W
+# takes about a minute before the boot logo shows, so say so: a blank screen
+# for that long looks like the box turned off.
+_POWER = {"reboot": ("reboot", "Rebooting...", "Back in ~1 minute"),
+          "shutdown": ("poweroff", "Shutting down...", "")}
 
 # The auto-updater (deploy/update.sh) and the app talk through files here: the
 # app's heartbeat (is it up, and is someone using it), a request for an
@@ -526,12 +529,19 @@ class Runner:
 
     def _power(self, action: str) -> None:
         """Reboot or power off the Pi. Off the Pi (the simulator), just say so."""
-        verb, label = _POWER[action]
+        verb, label, note = _POWER[action]
         if not sys.platform.startswith("linux"):
             print(f"[runner] {action}: not on the Pi, ignoring", flush=True)
             self._show(label, "(simulator: no)", 2.0)
             return
-        self._show(label, "")
+        self._show(label, note)
+        if action == "reboot":
+            # Leave the message up while the app is stopped and the Pi restarts
+            # (the boot logo replaces it); otherwise the screen goes blank on
+            # exit. Not for shutdown: there a blank screen means it's off.
+            device = getattr(self.display, "device", None)
+            if device is not None:
+                device.persist = True
         try:
             # -n: fail at once rather than wait for a password nobody can type
             result = subprocess.run(["sudo", "-n", "systemctl", verb],
@@ -541,6 +551,9 @@ class Runner:
             error = str(e)
         if error:
             print(f"[runner] {action} failed: {error}", flush=True)
+            device = getattr(self.display, "device", None)
+            if device is not None:
+                device.persist = False
             self._show(f"Couldn't {'reboot' if action == 'reboot' else 'shut down'}", "Run setup.sh again", 5.0)
 
     def _busy(self) -> bool:
