@@ -189,6 +189,9 @@ def main() -> None:
 
     from spotifactory import network_speakers
     network_speakers.forget_if_disabled()   # Cast/AirPlay off: back to Bluetooth
+    if not backend.is_music_assistant():
+        from spotifactory import skip_guard
+        skip_guard.start()             # pause Soloist if tracks start skipping in a loop
 
     # ---------------------------------------------------------- Bluetooth
     import os as _os
