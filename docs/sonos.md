@@ -38,12 +38,33 @@ What the household needs, and what the box says otherwise:
 | Needed | Box shows |
 |---|---|
 | Spotify added in the Sonos app (Settings > Services & Voice) | `add Spotify in Sonos` (UPnP error 800/402) |
-| UPnP left on (Sonos app > Settings > System > Network; S2 can turn it off) | `turn on UPnP` (HTTP 403) |
+| UPnP left on, the default (Sonos app > Account > Privacy & Security > Connection Security) | `turn on UPnP` (HTTP 403) |
 | The room awake on the network (a Move or Roam on Wi-Fi, not asleep or on Bluetooth) | `not found` |
 
 To test on a real Sonos: choose the room, place an album tag, then a playlist tag,
 and watch `journalctl -u spotifactory -f` for `[sonos] playing …` or the error.
 With more than one Spotify account in the Sonos app, the first one is used.
+
+## Which route, and why (research, December 2026; not yet tested on our own Sonos)
+
+| Route | Verdict |
+|---|---|
+| **Queue on the Sonos over UPnP** (what we built) | Use this. Home Assistant documents it (it needs Spotify added in the Sonos app and UPnP on), and x2rock measured Spotify queueing working in October 2026 in a household with Beam, One SL and older players. S1 and S2. |
+| **Local `playback:1 loadContent`** (port 1443) | Backup, S2 only, undocumented. Reported working for Spotify on S2 when `accountId` (`sn_N`) is sent (spotatui #391, sonos-swift-sdk #1); one project that left it out got `Failed to enqueue track`. Picks the account and doesn't use UPnP. x2rock saw it restart a speaker on Mixcloud, and x2rocktv saw `play` sent straight after it hang one. |
+| **Sonos's official cloud API** | Can't start a Spotify album by id: only Sonos favorites, Sonos playlists, a partner's own queue, or live radio. Also needs a Sonos login. |
+| **Spotify Web API** | Refuses Sonos (403, restricted device). |
+| **Spotify Connect's internal commands** | Work on S2, and show in the Spotify app, but use private Spotify endpoints. Not for gifts. |
+| **AirPlay or an HTTP stream from the box** | Only for a Sonos without Spotify added: all the audio crosses the box's Wi-Fi. |
+
+Good to know:
+
+- UPnP queueing uses the first Spotify account linked in Sonos. If that person is also
+  listening elsewhere, the two streams compete: one tester's Sonos stopped after ~30 s.
+- Music queued this way isn't a Connect session, so it doesn't show in the Spotify app.
+- Error 800 means the player has no account for the service (x2rock). That, or the shared
+  account, may explain our July 2026 failures; neither is confirmed.
+- The July conclusion below that S2 firmware 82.2 disabled this route for good is out of
+  date: users reported it working again by 13 December 2024, most after a reboot or update.
 
 ## Playing through the Connect route (experimental, superseded by the above)
 
