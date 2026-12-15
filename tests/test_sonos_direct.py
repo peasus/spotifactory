@@ -15,6 +15,14 @@ class FakeGroup:
         self.volume = 30
 
 
+class FakeItem:
+    def __init__(self, uri):
+        self.uri = uri
+
+    def get_uri(self):
+        return self.uri
+
+
 class FakeZone:
     def __init__(self, name="Living Room", uid="RINCON_1", ip="10.0.0.5"):
         self.player_name, self.uid, self.ip_address = name, uid, ip
@@ -23,6 +31,7 @@ class FakeZone:
         self.state = "STOPPED"
         self.play_mode = "NORMAL"
         self.fail_with: Exception | None = None
+        self.source, self.first_item = f"x-rincon-queue:{uid}#0", "x-sonos-spotify:first"
         self.track = {
             "title": "Track", "artist": "Artist", "album": "Album",
             "album_art": "http://10.0.0.5:1400/getaa?u=x", "position": "0:01:05",
@@ -47,6 +56,12 @@ class FakeZone:
         if self.fail_with:
             raise self.fail_with
         return {"current_transport_state": self.state}
+
+    def get_queue(self, max_items=100):
+        return [FakeItem(self.first_item)]
+
+    def get_current_media_info(self):
+        return {"uri": self.source, "channel": ""}
 
     def get_current_track_info(self):
         return dict(self.track)
@@ -76,6 +91,7 @@ def zone(monkeypatch, tmp_path):
     monkeypatch.setattr(sonos_direct, "_discover", lambda: [z])
     monkeypatch.setattr(sonos_direct, "_rooms", {})
     monkeypatch.setattr(sonos_direct, "_last_uri", None)
+    monkeypatch.setattr(sonos_direct, "_last_loaded", None)
     monkeypatch.setattr(sonos_direct, "_track_pages", {})
     monkeypatch.setattr(sonos_direct, "_track_page",
                         lambda uri: {"album_uri": "spotify:album:ALB", "image": "https://i.scdn.co/image/x"})
@@ -149,6 +165,34 @@ def test_same_tag_again_resumes_instead_of_restarting(zone, no_spotify):
     zone.calls.clear()
     backend.play_tag(ALBUM)
     assert zone.calls == [("play",)]
+    assert FakeShareLink.queued == [ALBUM]
+
+
+@pytest.mark.parametrize("changed", [
+    {"first_item": "x-sonos-spotify:other"},                 # another album queued
+    {"source": "x-sonos-vli:RINCON_1:2,spotify:abc"},        # the Spotify app took over
+])
+def test_same_tag_restarts_if_other_music_was_put_on(zone, no_spotify, changed):
+    from spotifactory import backend
+    _choose(zone)
+    backend.play_tag(ALBUM)
+    backend.stop_tag()
+    for key, value in changed.items():
+        setattr(zone, key, value)
+    backend.play_tag(ALBUM)
+    assert FakeShareLink.queued == [ALBUM, ALBUM]
+
+
+def test_same_tag_resumes_if_the_queue_cant_be_read(zone, no_spotify, monkeypatch):
+    from spotifactory import backend
+    _choose(zone)
+    backend.play_tag(ALBUM)
+    backend.stop_tag()
+
+    def broken(max_items=100):
+        raise ValueError("odd metadata")
+    monkeypatch.setattr(zone, "get_queue", broken)
+    backend.play_tag(ALBUM)
     assert FakeShareLink.queued == [ALBUM]
 
 

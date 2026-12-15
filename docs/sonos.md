@@ -28,7 +28,8 @@ commands, so no audio goes over its Wi-Fi: no AirPlay dropouts, one volume.
   (Sonos play modes) and volume (the group's). The home screen reads what's
   playing from the Sonos; the album link and a 640 px cover come from the track's
   public open.spotify.com page, so Print Album and Write Tag work.
-- Placing the same tag again resumes; another tag replaces the Sonos queue.
+- Placing the same tag again resumes, unless other music was put on the Sonos since:
+  then the tag starts from the top. Another tag replaces the Sonos queue.
 - Choose Speaker leaves out a room's other entries (its AirPlay one, and the one
   Spotify lists while it plays Spotify), so each room appears once.
 - Not in Music Assistant mode: Music Assistant plays to Sonos itself.
