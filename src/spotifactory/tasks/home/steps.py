@@ -16,6 +16,11 @@ _SCREEN_OFF_SECS = 600.0    # blank display after this many idle seconds
 _CARRY_SECS = 2.0           # after the menu: trust the remembered screen this long for the tag to be seen again
 _SHUFFLE_SETTLE_SECS = 3.0  # Spotify can report the old shuffle/repeat state briefly after a change
 _POLL_ERROR_LOG_SECS = 60.0  # log failed polls at most this often
+# After a skip, ask Spotify again at these delays (seconds): it can take a
+# moment to report the new track.
+_POLL_AFTER_SKIP_SECS = (0.3, 1.0, 2.0, 3.5)
+_POLL_AFTER_TRACK_END_SECS = 0.8   # poll this long after a track should have ended
+_PREV_RESTARTS_AFTER_MS = 3_000    # Spotify's "previous" restarts a track played this long
 
 
 class PlaybackLog:
@@ -115,6 +120,14 @@ class HomeScanStep(Step):
         self.album_name: str = ""
         self.album_uri: str | None = None
         self.album_length_ms: int | None = None
+        # Extra polls due (monotonic times), on top of the regular interval.
+        self._poll_due: list[float] = []
+        self._skipping = False               # a skip is on its way to Spotify
+        self.track_uri: str | None = None    # the track at the last poll
+        # After a skip: the track skipped away from, and until when a poll
+        # still reporting it is taken as Spotify not having caught up.
+        self._skipped_from: str | None = None
+        self._skipped_until = 0.0
 
     @classmethod
     def remember(cls, step: "HomeScanStep") -> None:
@@ -142,6 +155,33 @@ class HomeScanStep(Step):
         if self.is_playing:
             pos += int((time.monotonic() - self.progress_at) * 1000)
         return min(pos, self.duration_ms) if self.duration_ms else pos
+
+    def note_skip(self, direction: int) -> None:
+        """Show a skip the moment it's pressed: the next (or previous) track
+        number, from the start. Polls hold off until it reaches Spotify, then
+        poll_soon() brings in the real track."""
+        if not self.tag_active:
+            return
+        self._skipping = True
+        restart = direction < 0 and self.position_ms() > _PREV_RESTARTS_AFTER_MS
+        if not restart:
+            if not self._skipped_from:      # a second press: still skipping from the first
+                self._skipped_from = self.track_uri
+            self.status = "Next track..." if direction > 0 else "Previous track..."
+            self.artist = ""
+            n = (self.track_number or 0) + direction
+            in_album = (self.tag_uri or "").startswith("spotify:album:") and not self.shuffle_active
+            if in_album and self.track_number and n >= 1 and (not self.total_tracks or n <= self.total_tracks):
+                self.track_number = n
+        self.set_position(0)
+
+    def poll_soon(self) -> None:
+        """Ask Spotify what's playing now and a few times over the next
+        seconds (after a skip)."""
+        now = time.monotonic()
+        self._poll_due = [now + d for d in _POLL_AFTER_SKIP_SECS]
+        self._skipped_until = now + _POLL_AFTER_SKIP_SECS[-1]
+        self._skipping = False
 
     def cancel(self) -> None:
         self._cancel.set()
@@ -183,18 +223,37 @@ class HomeScanStep(Step):
             # Only poll Spotify while a tag is active — idle screen needs no API calls.
             if _active_uri is None:
                 return
+            if self._skipping:
+                return                         # it would show the track being skipped
             now = time.monotonic()
-            if now - last_poll < _POLL_INTERVAL_SECS:
+            due = self._poll_due
+            if due and now >= due[0]:
+                self._poll_due = [t for t in due if t > now]
+            elif now - last_poll < _POLL_INTERVAL_SECS:
                 return
             last_poll = now
             try:
                 from spotifactory import backend
                 info = backend.get_now_playing(include_paused=True)
+                if self._skipping:
+                    return                     # pressed while we were asking: it's stale
+                if self._skipped_from:
+                    if (info and info.track_uri == self._skipped_from
+                            and time.monotonic() < self._skipped_until):
+                        return                 # Spotify hasn't caught up with the skip yet
+                    self._skipped_from = None
                 if info:
+                    self.track_uri = info.track_uri
                     playlog.update(info)
                     self.is_playing = info.is_playing
                     self.duration_ms = info.duration_ms
                     self.set_position(info.progress_ms)
+                    # The next track starts before the next regular poll: look then.
+                    left = (info.duration_ms - info.progress_ms) / 1000
+                    if info.is_playing and info.duration_ms and 0 <= left < _POLL_INTERVAL_SECS:
+                        at = time.monotonic() + left + _POLL_AFTER_TRACK_END_SECS
+                        if not any(abs(t - at) < 1.0 for t in self._poll_due):
+                            self._poll_due = sorted(self._poll_due + [at])
                     if time.monotonic() - self._repeat_set_at >= _SHUFFLE_SETTLE_SECS:
                         self.repeat_state = info.repeat_state
                     self.track_number, self.total_tracks = info.track_number, info.total_tracks
@@ -275,6 +334,7 @@ class HomeScanStep(Step):
             _active_uri = None
             self.tag_active = False
             self.tag_uri = None
+            self.track_uri = self._skipped_from = None
             self.status = "Place tag..."
             self.artist = ""
             self.shuffle_active = False

@@ -624,10 +624,46 @@ class TestJoystickHome:
             r.handle_right()
             nxt.assert_not_called()             # not on the press...
             r.handle_release(+1)
-            nxt.assert_called_once()            # ...on letting go
+            assert _wait_for(lambda: nxt.call_count == 1)   # ...on letting go
             r.handle_left()
             r.handle_release(-1)
-            prv.assert_called_once()
+            assert _wait_for(lambda: prv.call_count == 1)
+
+    def test_skip_shows_at_once_without_waiting_for_spotify(self):
+        r, step = self._runner(position=10_000)
+        step.tag_uri, step.track_number, step.total_tracks = "spotify:album:x", 3, 12
+        step.status, step.artist = "Song", "Artist"
+        sent = []
+        with patch("spotifactory.spotify.next_track",
+                   side_effect=lambda: (time.sleep(0.3), sent.append(1))):
+            started = time.monotonic()
+            for _ in range(2):
+                r.handle_right()
+                r.handle_release(+1)
+            assert time.monotonic() - started < 0.2      # the joystick never waits on Spotify
+            assert (step.status, step.artist, step.track_number) == ("Next track...", "", 5)
+            assert step.position_ms() < 1_000
+            assert _wait_for(lambda: len(sent) == 2 and not r._skip_sending)
+        assert step._poll_due and not step._skipping     # asks Spotify again right away
+
+    def test_previous_late_in_a_track_restarts_it(self):
+        r, step = self._runner(position=60_000)
+        step.tag_uri, step.track_number, step.status = "spotify:album:x", 3, "Song"
+        with patch("spotifactory.spotify.prev_track"):
+            r.handle_left()
+            r.handle_release(-1)
+            assert (step.status, step.track_number) == ("Song", 3)
+            assert step.position_ms() < 1_000
+            assert _wait_for(lambda: not r._skip_sending)
+
+    def test_failed_skip_says_so(self):
+        r, step = self._runner()
+        with patch("spotifactory.spotify.next_track", side_effect=Exception("offline")):
+            r.handle_right()
+            r.handle_release(+1)
+            assert _wait_for(lambda: r._message is not None)
+        assert r._message[0] == "Couldn't skip"
+        assert not step._skipping
 
     def test_hold_scrubs_instead_of_skipping(self):
         r, step = self._runner()
@@ -1006,6 +1042,58 @@ def test_album_length_adds_up_every_page_and_is_remembered():
         assert spotify.album_length_ms("spotify:album:x") == 6
         assert spotify.album_length_ms("spotify:album:x") == 6
     sp.album_tracks.assert_called_once()
+
+
+class TestHomeAfterSkip:
+    """After a skip the home screen asks Spotify again within a second
+    instead of waiting for the next 5-second poll, and doesn't flash the
+    old track while Spotify catches up."""
+
+    def test_new_track_shows_within_a_second_without_the_old_one(self, monkeypatch):
+        from spotifactory.backend.types import NowPlayingInfo
+        from spotifactory.hardware import rfid
+        from spotifactory.tasks.home.steps import HomeScanStep
+
+        def info(n):
+            return NowPlayingInfo(track_name=f"Track {n}", artist_name="A", album_name="Al",
+                                  album_uri="spotify:album:x", artwork_url=None,
+                                  shuffle_active=False, context_uri="spotify:album:x",
+                                  is_playing=True, device_name="Box",
+                                  track_uri=f"spotify:track:{n}", track_number=n,
+                                  progress_ms=1_000, duration_ms=200_000,
+                                  repeat_state="off", total_tracks=9)
+
+        playing = {"now": info(1), "polls": 0}
+
+        def now_playing(include_paused=False):
+            playing["polls"] += 1
+            return playing["now"]
+
+        reader = {}
+
+        def fake_watch(on_place, on_remove, terminate):
+            reader["place"] = on_place
+            while not terminate():
+                time.sleep(0.01)
+
+        monkeypatch.setattr(rfid, "watch_tags", fake_watch)
+        monkeypatch.setattr("spotifactory.spotify.get_now_playing", now_playing)
+        monkeypatch.setattr("spotifactory.spotify.album_length_ms", lambda uri: None, raising=False)
+        step = HomeScanStep()
+        threading.Thread(target=step.run, args=(TaskContext(dry_run=True),), daemon=True).start()
+        assert _wait_for(lambda: "place" in reader)
+        reader["place"]({"uid": "u", "uri": "spotify:album:x"})
+        assert _wait_for(lambda: step.status == "Track 1")
+
+        step.note_skip(+1)
+        step.poll_soon()                       # the skip reached Spotify, which still says track 1
+        polls = playing["polls"]
+        assert _wait_for(lambda: playing["polls"] > polls)
+        time.sleep(0.1)
+        assert step.status == "Next track..."  # not back to "Track 1"
+        playing["now"] = info(2)
+        assert _wait_for(lambda: step.status == "Track 2", timeout=1.5)
+        step.cancel()
 
 
 class TestHomeComesBackFromTheMenu:
