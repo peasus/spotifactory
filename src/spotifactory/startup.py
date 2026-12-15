@@ -187,6 +187,10 @@ def main() -> None:
         from spotifactory.tasks.reauth import PlayerLoginTask
         first_task_class = PlayerLoginTask
 
+    if not backend.is_music_assistant():
+        from spotifactory import skip_guard
+        skip_guard.start()             # pause Soloist if tracks start skipping in a loop
+
     # ---------------------------------------------------------- Bluetooth
     import os as _os
     _mac = _os.environ.get("SPOTIFACTORY_SPEAKER_MAC", "").strip()
