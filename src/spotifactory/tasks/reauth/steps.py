@@ -25,6 +25,10 @@ class QRAuthStep(Step):
     display. Pressing Up cancels and returns to the main menu.
     """
 
+    # Spotify Simple has no Spotify login, so the step lets it pass; turning
+    # Spotify Connect on (Speaker Types) asks for the login from Simple mode.
+    skip_in_simple = True
+
     def __init__(self) -> None:
         super().__init__()
         self._cancel = threading.Event()
@@ -45,7 +49,7 @@ class QRAuthStep(Step):
         from spotifactory.auth_server import _poll_for_code, _post_register, new_key_request
         from spotifactory import backend
 
-        if backend.is_simple():
+        if self.skip_in_simple and backend.is_simple():
             return Continue()     # simple mode: no Spotify login, just the speaker key
         self.status = "Preparing..."
         relay_url = os.environ["RELAY_URL"].rstrip("/")

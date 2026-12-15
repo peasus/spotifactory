@@ -2,7 +2,6 @@ from spotifactory.tasks.base import Task
 from spotifactory.tasks.music_source.steps import (
     MAServerStep,
     MASetupStep,
-    UseSimpleStep,
     UseSpotifyStep,
 )
 from spotifactory.tasks.reauth.steps import PLAYER_SETUP_STEPS, QRAuthStep
@@ -13,15 +12,6 @@ class UseSpotifyTask(Task):
     steps = [
         ("switch",          UseSpotifyStep),
         ("qr_auth",         QRAuthStep),
-        *PLAYER_SETUP_STEPS,
-    ]
-
-
-class UseSimpleTask(Task):
-    """Simple mode: the box's own Soloist player only, no Spotify login."""
-    name = "use_simple"
-    steps = [
-        ("switch",          UseSimpleStep),
         *PLAYER_SETUP_STEPS,
     ]
 

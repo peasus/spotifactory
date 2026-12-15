@@ -653,8 +653,8 @@ def resume() -> None:
 def _sonos_speakers(listed: list[dict]) -> list[dict]:
     """Sonos rooms Spotify didn't list (it hides them while idle), when the
     Connect helper is installed to play them (spotifactory/connect.py)."""
-    from spotifactory import connect
-    if not connect.available():
+    from spotifactory import connect, speaker_types
+    if not connect.available() or not speaker_types.is_on(speaker_types.SONOS):
         return []
     try:
         from spotifactory.hardware.sonos import connect_speakers

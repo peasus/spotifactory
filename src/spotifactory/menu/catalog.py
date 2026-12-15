@@ -5,11 +5,11 @@ from spotifactory.tasks.film import FilmCountTask
 from spotifactory.tasks.music_source import (
     MusicAssistantServerTask,
     UseMusicAssistantTask,
-    UseSimpleTask,
     UseSpotifyTask,
 )
 from spotifactory.tasks.reauth import ReAuthTask
 from spotifactory.tasks.speaker import SpeakerTask
+from spotifactory.tasks.speaker_types import SpeakerTypesTask
 from spotifactory.tasks.wifi_setup import WifiSetupTask
 
 
@@ -31,6 +31,8 @@ MENUS: dict[str, MenuDef] = {
         ItemDef("Print Playlist", task=CapturePlaylistTask, backend=("spotify", "soloist")),
         ItemDef("Film Left",      task=FilmCountTask),
         ItemDef("Choose Speaker", task=SpeakerTask),
+        # Which kinds Choose Speaker lists; Music Assistant brings its own.
+        ItemDef("Speaker Types",  task=SpeakerTypesTask, backend=("spotify", "soloist")),
         ItemDef("Bluetooth",      task=BluetoothTask),
         ItemDef("Connect Spotify", task=ReAuthTask, backend="spotify"),
         # Simple mode: the speaker key and "pick Spotifactory" again.
@@ -43,11 +45,9 @@ MENUS: dict[str, MenuDef] = {
         ItemDef("Reboot",         submenu="confirm_reboot"),
         ItemDef("Shutdown",       submenu="confirm_shutdown"),
     ]),
-    # Spotify Simple: the box's own player only (Bluetooth, Cast, AirPlay),
-    # no developer app. Spotify: also Spotify Connect speakers (Connect
-    # Spotify login). Music Assistant: the owner's own server (advanced).
+    # Spotify (with Spotify Connect speakers or not: Speaker Types) or the
+    # owner's own Music Assistant server (advanced).
     "music_source": MenuDef("Music Source", [
-        ItemDef("Spotify Simple",   task=UseSimpleTask),
         ItemDef("Spotify",          task=UseSpotifyTask),
         ItemDef("Music Assistant",  task=UseMusicAssistantTask),
         ItemDef("Change MA Server", task=MusicAssistantServerTask, backend="music_assistant"),

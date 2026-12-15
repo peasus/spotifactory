@@ -53,7 +53,11 @@ class NavStack:
         return self._stack[-1]
 
     def push(self, menu: MenuDef) -> None:
-        self._stack.append(NavState(menu))
+        state = NavState(menu)
+        if menu.selected:
+            state.selected_index = max(0, min(menu.selected, len(state.items) - 1))
+            state._clamp_scroll()
+        self._stack.append(state)
 
     def pop(self) -> bool:
         if len(self._stack) > 1:

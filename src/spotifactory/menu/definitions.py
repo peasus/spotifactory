@@ -30,3 +30,4 @@ class MenuDef:
     items: list[ItemDef] = field(default_factory=list)
     visible_rows: int = 4
     subtitle: str | None = None
+    selected: int = 0           # the row the cursor starts on

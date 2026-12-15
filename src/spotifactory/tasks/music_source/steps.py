@@ -1,5 +1,7 @@
-"""Menu > Music Source: switch between Spotify Simple (the box's own player
-only), Spotify (also Spotify Connect speakers) and Music Assistant.
+"""Menu > Music Source: switch between Spotify and Music Assistant.
+
+Whether Spotify also reaches Spotify Connect speakers (and so needs the
+Connect Spotify login) is set in Menu > Speaker Types, not here.
 
 Music Assistant is for advanced users who run their own Music Assistant
 server. Setting it up shows a QR code for a small page served by the box on
@@ -39,45 +41,38 @@ def _make_qr(url: str):
 
 
 def _switch_to_music_assistant() -> None:
-    from spotifactory import backend, network_speakers, services
+    from spotifactory import backend, network_speakers, services, speaker_types
     from spotifactory.settings import save_setting
+    # Remember the speaker types (Spotify Connect included) for coming back.
+    speaker_types.save(speaker_types.enabled())
     save_setting(backend.BACKEND_KEY, backend.MUSIC_ASSISTANT)
     network_speakers.release()      # Music Assistant plays to Cast/AirPlay speakers itself
     services.apply(backend.MUSIC_ASSISTANT)
 
 
-class UseSimpleStep(Step):
-    """Simple mode: tags, buttons and the screen work through the box's own
-    Soloist player, with no Spotify login (a saved one is kept for later).
-    Goes on to the speaker key and picking the box if they're still needed."""
-
-    def run(self, ctx: TaskContext) -> StepOutcome:
-        from spotifactory import backend, player_login, services
-        from spotifactory.settings import save_setting
-        self.status = "Switching..."
-        if not ctx.dry_run:
-            save_setting(backend.BACKEND_KEY, backend.SOLOIST)
-            services.apply(backend.SOLOIST)
-        if ctx.dry_run or player_login.needs_setup(settle_secs=3.0) is None:
-            self.show_for("Using Spotify Simple", 2.0)
-            return Done()
-        return Continue()                 # → the speaker key / picking the box
-
-
 class UseSpotifyStep(Step):
-    """Back to Spotify. Goes on to the Spotify login if there isn't one."""
+    """Back to Spotify, with or without Spotify Connect speakers as Speaker
+    Types says. Goes on to what's still missing: the Connect Spotify login
+    (Connect only), the speaker key, picking the box in the Spotify app."""
 
     def run(self, ctx: TaskContext) -> StepOutcome:
-        from spotifactory import backend, services, spotify
+        from spotifactory import backend, player_login, services, speaker_types, spotify
         from spotifactory.settings import save_setting
         self.status = "Switching..."
+        chosen = speaker_types.spotify_backend()
         if not ctx.dry_run:
-            save_setting(backend.BACKEND_KEY, backend.SPOTIFY)
-            services.apply(backend.SPOTIFY)
-        if ctx.dry_run or spotify.has_login():
+            save_setting(backend.BACKEND_KEY, chosen)
+            services.apply(chosen)
+        if ctx.dry_run:
+            ready = True
+        elif chosen == backend.SPOTIFY:
+            ready = spotify.has_login()
+        else:
+            ready = player_login.needs_setup(settle_secs=3.0) is None
+        if ready:
             self.show_for("Using Spotify", 2.0)
             return Done()
-        return Continue()                 # → the Spotify login
+        return Continue()                 # → the login / speaker key / picking the box
 
 
 # ---------------------------------------------------------------------------

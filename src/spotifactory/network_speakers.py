@@ -11,10 +11,11 @@ slider moves the speaker's own volume (cast_volume.py).
 The chosen one is kept in .env (settings.py) by its full row id, e.g.
 "cast:192.168.86.31:8009:<uuid>" or "owntone:<output id>".
 
-Off for now (December 2026): streaming from the box to Cast and AirPlay
-skipped too often on beta testers' networks, so these speakers are hidden
-from Choose Speaker unless SPOTIFACTORY_NETWORK_SPEAKERS=1 is in .env, and a
-box that had one chosen goes back to its Bluetooth speaker at startup.
+Beta (December 2026): streaming from the box to Cast and AirPlay skipped too
+often on beta testers' networks, so each is off until it's turned on in
+Menu > Speaker Types (speaker_types.py; older boxes: the
+SPOTIFACTORY_NETWORK_SPEAKERS=1 line). A box that had one chosen goes back to
+its Bluetooth speaker at startup once its type is off.
 """
 from __future__ import annotations
 
@@ -24,12 +25,37 @@ from spotifactory import audio_route, cast_direct, cast_volume, owntone
 
 ID_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_ID"
 NAME_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_NAME"
-ENABLED_KEY = "SPOTIFACTORY_NETWORK_SPEAKERS"
+KIND_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_KIND"    # "cast" or "airplay"
+ENABLED_KEY = "SPOTIFACTORY_NETWORK_SPEAKERS"     # older boxes; see speaker_types.py
+
+
+def _kinds() -> set[str]:
+    """Which of Cast and AirPlay are turned on in Speaker Types."""
+    from spotifactory import speaker_types
+    return speaker_types.enabled() & {speaker_types.CAST, speaker_types.AIRPLAY}
 
 
 def enabled() -> bool:
-    """Cast and AirPlay speakers are offered (off unless .env turns them on)."""
-    return os.environ.get(ENABLED_KEY, "").strip().lower() in ("1", "true", "yes", "on")
+    """Cast or AirPlay speakers are offered (off unless Speaker Types turns them on)."""
+    return bool(_kinds())
+
+
+def kind_of(device_id: str | None) -> str | None:
+    """"cast" or "airplay" for a network speaker's row id (OwnTone's Cast
+    outputs count as Cast)."""
+    from spotifactory import speaker_types
+    if not is_network_id(device_id):
+        return None
+    if str(device_id).startswith(cast_direct.ID_PREFIX):
+        return speaker_types.CAST
+    return speaker_types.AIRPLAY
+
+
+def _row_kind(row: dict) -> str:
+    from spotifactory import speaker_types
+    if row.get("type") == "Cast" or str(row.get("id", "")).startswith(cast_direct.ID_PREFIX):
+        return speaker_types.CAST
+    return speaker_types.AIRPLAY
 
 
 class NetworkSpeakerError(Exception):
@@ -42,9 +68,19 @@ def is_network_id(device_id: str | None) -> bool:
 
 def chosen() -> tuple[str, str] | None:
     """(row id, name) of the network speaker in use, or None."""
-    if not enabled():
+    saved = _saved()
+    if saved is None or _saved_kind(saved[0]) not in _kinds():
         return None
-    return _saved()
+    return saved
+
+
+def _saved_kind(device_id: str) -> str | None:
+    """The saved speaker's type: saved with it since Speaker Types; before
+    that, told from its id (an OwnTone output then counts as AirPlay)."""
+    from spotifactory import speaker_types
+    if os.environ.get(KIND_KEY, "").strip() in (speaker_types.CAST, speaker_types.AIRPLAY):
+        return os.environ[KIND_KEY].strip()
+    return kind_of(device_id)
 
 
 def _saved() -> tuple[str, str] | None:
@@ -58,12 +94,14 @@ def speakers() -> list[dict]:
     """Cast speakers the box finds itself, then OwnTone's AirPlay speakers.
     Cast always goes the box's own way: it works on networks that hide
     speakers from OwnTone, and with Cast groups."""
-    if not enabled():
+    kinds = _kinds()
+    if not kinds:
         return []
+    from spotifactory import speaker_types
     current = chosen()
     current_id = current[0] if current else None
     rows: list[dict] = []
-    use_direct = cast_direct.available()
+    use_direct = cast_direct.available() and speaker_types.CAST in kinds
     if use_direct:
         try:
             rows += cast_direct.speakers(current_id)
@@ -71,6 +109,8 @@ def speakers() -> list[dict]:
             print(f"[speakers] Cast discovery failed: {e}", flush=True)
     for row in owntone.speakers(current_id):
         if use_direct and row["type"] == "Cast":
+            continue
+        if _row_kind(row) not in kinds:
             continue
         rows.append(row)
     return rows
@@ -103,13 +143,15 @@ def select(device: dict) -> None:
     saved first, so it stands if the speaker doesn't answer right now; raises
     NetworkSpeakerError then."""
     from spotifactory.settings import save_setting
-    if not enabled():
-        raise NetworkSpeakerError("Cast and AirPlay speakers are turned off")
+    kind = _row_kind(device)
+    if kind not in _kinds():
+        raise NetworkSpeakerError(f"{'Cast' if kind == 'cast' else 'AirPlay'} speakers are turned off")
     if device.get("needs_pairing"):
         raise NetworkSpeakerError("needs pairing (PIN), not supported yet")
     previous = chosen()
     save_setting(ID_KEY, device["id"])
     save_setting(NAME_KEY, device.get("name", ""))
+    save_setting(KIND_KEY, kind)
     if previous and previous[0] != device["id"]:
         _stop(previous[0])
     _play(device["id"], device.get("name", ""))
@@ -158,6 +200,8 @@ def release() -> None:
         return
     save_setting(ID_KEY, "")
     save_setting(NAME_KEY, "")
+    if os.environ.get(KIND_KEY):
+        save_setting(KIND_KEY, "")
     local = audio_route.local_sink(exclude=(owntone.SINK,))
     if local:
         audio_route.route_to(local)
@@ -165,11 +209,13 @@ def release() -> None:
 
 
 def forget_if_disabled() -> None:
-    """At startup: a box that had a Cast/AirPlay speaker chosen before they
-    were turned off goes back to its own (Bluetooth) speaker."""
-    if enabled() or _saved() is None:
+    """At startup, or when a type is turned off in Speaker Types: a box that
+    had a Cast/AirPlay speaker of a type that's now off goes back to its own
+    (Bluetooth) speaker."""
+    saved = _saved()
+    if saved is None or chosen() is not None:
         return
-    print(f"[speakers] Cast/AirPlay is off: leaving {_saved()[1]!r} for the box's own speaker",
+    print(f"[speakers] {_saved_kind(saved[0])} is off: leaving {saved[1]!r} for the box's own speaker",
           flush=True)
     try:
         release()
