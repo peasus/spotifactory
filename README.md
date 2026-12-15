@@ -125,6 +125,22 @@ Logs: `journalctl -u spotifactory -f`. They're kept across reboots
 (`deploy/journald.conf`), so a box that failed elsewhere still has them when
 it comes back.
 
+### Simple mode (no developer app)
+
+`MUSIC_BACKEND=soloist` in `deploy/provision.env` (or **Menu > Music Source >
+Spotify Simple** on the box) runs everything through the box's own Soloist
+player: tags, buttons, the screen, Print Album and Print Playlist. There's no
+Spotify developer app and no Connect Spotify login, so new owners don't count
+toward the app's 5 users. Setup is WiFi, the speaker key, then picking
+Spotifactory once in the Spotify app.
+
+It plays on the box's Bluetooth speaker and on Cast and AirPlay speakers.
+Spotify Connect speakers (Echos, Alexa groups, Sonos through Spotify, TVs)
+need the default mode (`MUSIC_BACKEND=spotify`, **Menu > Music Source >
+Spotify**). During a playlist Soloist doesn't report each track's artist and
+album or the playlist's cover, so the box reads them from Spotify's public
+pages (`spotify_public.py`, no login).
+
 ### Music Assistant (advanced)
 
 Not yet tried against a real Music Assistant server. If you run your own

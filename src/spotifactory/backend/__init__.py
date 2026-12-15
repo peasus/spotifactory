@@ -1,9 +1,16 @@
 """The music service the box plays through.
 
 Everything outside the service modules talks to music through here, never to
-spotify.py directly, so a box can be switched to another service (Music
-Assistant) in one place. Spotify is the default; Music Assistant is the
-opt-in mode for advanced users (MUSIC_BACKEND=music_assistant).
+spotify.py directly, so a box can be switched to another service in one
+place (MUSIC_BACKEND in .env, or Menu > Music Source):
+
+* "spotify" (the default): Spotify's Web API through the owner's developer
+  app (Connect Spotify), plus the box's own Soloist player. Plays on Spotify
+  Connect speakers too (Echos, Alexa groups, Sonos through Spotify).
+* "soloist" (simple mode): the box's Soloist player alone, no developer app
+  and no Connect Spotify login (soloist_backend.py). Bluetooth, Cast and
+  AirPlay speakers only.
+* "music_assistant": the owner's own Music Assistant server (advanced).
 
 Each call looks the backend up when it runs, so tests that patch
 ``spotifactory.spotify.<name>`` still take effect.
@@ -31,6 +38,7 @@ BACKEND_KEY = "MUSIC_BACKEND"
 _DEFAULT = "spotify"
 SPOTIFY = "spotify"
 MUSIC_ASSISTANT = "music_assistant"
+SOLOIST = "soloist"             # simple mode: no developer app
 
 
 def name() -> str:
@@ -42,11 +50,24 @@ def is_music_assistant() -> bool:
     return name() == MUSIC_ASSISTANT
 
 
+def is_simple() -> bool:
+    """Simple mode: the box's Soloist player only, no Web API login."""
+    return name() == SOLOIST
+
+
+def uses_soloist() -> bool:
+    """The box's own Soloist plays (Spotify and simple modes, not MA)."""
+    return name() in (SPOTIFY, SOLOIST)
+
+
 def current() -> ModuleType:
     chosen = name()
     if chosen == MUSIC_ASSISTANT:
         from spotifactory import music_assistant
         return music_assistant
+    if chosen == SOLOIST:
+        from spotifactory import soloist_backend
+        return soloist_backend
     if chosen != SPOTIFY:
         print(f"[backend] unknown {BACKEND_KEY}={chosen!r}, using Spotify", flush=True)
     from spotifactory import spotify
@@ -229,6 +250,13 @@ def album_length_ms(album_uri: str) -> int | None:
 def uri_name(uri: str) -> str:
     """The name of an album or playlist from its link."""
     return current().uri_name(uri)
+
+
+def playlist_info() -> dict | None:
+    """Print Playlist: the playlist playing now, as {"name", "uri",
+    "image_url", "owner", "labelled"}, or None if no playlist is playing.
+    "labelled" is False for an auto playlist whose name can't be read."""
+    return current().playlist_info()
 
 
 class NoSpeakerError(Exception):

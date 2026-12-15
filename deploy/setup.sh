@@ -142,7 +142,8 @@ echo "  Platform: $PLATFORM"
 .venv/bin/pip install -e ".[$PLATFORM]" -q
 
 # ----------------------------------------------------------------- .env check
-if grep -qE '^SPOTIPY_CLIENT_ID=(your_client_id_here)?$' "$REPO_DIR/.env"; then
+if grep -qE '^SPOTIPY_CLIENT_ID=(your_client_id_here)?$' "$REPO_DIR/.env" \
+   && ! grep -qE '^MUSIC_BACKEND=soloist' "$REPO_DIR/.env"; then
   echo ""
   echo "  *** ACTION REQUIRED ***"
   echo "  No Spotify client ID. Put it in deploy/provision.env (see"

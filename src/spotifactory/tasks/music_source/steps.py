@@ -1,4 +1,5 @@
-"""Menu > Music Source: switch between Spotify and Music Assistant.
+"""Menu > Music Source: switch between Spotify Simple (the box's own player
+only), Spotify (also Spotify Connect speakers) and Music Assistant.
 
 Music Assistant is for advanced users who run their own Music Assistant
 server. Setting it up shows a QR code for a small page served by the box on
@@ -43,6 +44,24 @@ def _switch_to_music_assistant() -> None:
     save_setting(backend.BACKEND_KEY, backend.MUSIC_ASSISTANT)
     network_speakers.release()      # Music Assistant plays to Cast/AirPlay speakers itself
     services.apply(backend.MUSIC_ASSISTANT)
+
+
+class UseSimpleStep(Step):
+    """Simple mode: tags, buttons and the screen work through the box's own
+    Soloist player, with no Spotify login (a saved one is kept for later).
+    Goes on to the speaker key and picking the box if they're still needed."""
+
+    def run(self, ctx: TaskContext) -> StepOutcome:
+        from spotifactory import backend, player_login, services
+        from spotifactory.settings import save_setting
+        self.status = "Switching..."
+        if not ctx.dry_run:
+            save_setting(backend.BACKEND_KEY, backend.SOLOIST)
+            services.apply(backend.SOLOIST)
+        if ctx.dry_run or player_login.needs_setup(settle_secs=3.0) is None:
+            self.show_for("Using Spotify Simple", 2.0)
+            return Done()
+        return Continue()                 # → the speaker key / picking the box
 
 
 class UseSpotifyStep(Step):

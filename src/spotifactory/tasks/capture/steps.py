@@ -339,66 +339,20 @@ class DoneStep(Step):
 # ---------------------------------------------------------------------------
 
 class FetchPlaylistInfoStep(Step):
-    # Spotify-only for now: reads the playlist straight from the Web API.
     def run(self, ctx: TaskContext) -> StepOutcome:
-        self.status = "Checking Spotify..."
+        self.status = f"Checking {backend.short_label()}..."
         try:
-            from spotifactory.spotify import get_client
-            sp = get_client()
-            playback = sp.current_playback()
+            playlist = backend.playlist_info()
         except Exception as e:
-            self.show_for(f"Spotify error: {str(e)[:20]}", 3.0)
+            self.show_for(f"{backend.short_label()} error: {str(e)[:20]}", 3.0)
             return Done()
-
-        if not playback:
-            self.show_for("Nothing playing", 2.0)
-            return Done()
-
-        context = playback.get("context")
-        if not context or context.get("type") != "playlist":
+        if playlist is None:
             self.show_for("No playlist playing", 2.0)
             return Done()
-
-        playlist_uri = context["uri"]
-        playlist_id = playlist_uri.split(":")[-1]
-
-        self.status = "Fetching playlist..."
-        pl = None
-        try:
-            # sp.playlist() adds additional_types=track which causes 404 on
-            # auto-generated playlists; use _get directly to avoid it.
-            pl = sp._get(f"playlists/{playlist_id}")
-        except Exception as e:
-            if "404" not in str(e):
-                self.show_for(f"Playlist error: {str(e)[:20]}", 3.0)
-                return Done()
-            # Auto-generated playlists (Discover Weekly, Daily Mix, radio) are
-            # not accessible via the public API. Fall back to the current
-            # track's album art so the tag is still useful.
-
-        if pl is not None:
-            images = pl.get("images", [])
-            name = pl.get("name", "Unknown Playlist")
-            owner = pl.get("owner", {}).get("display_name", "")
-            image_url = images[0]["url"] if images else None
-        else:
-            item = playback.get("item", {})
-            album_images = item.get("album", {}).get("images", [])
-            image_url = album_images[0]["url"] if album_images else None
-            name = "Auto Playlist"
-            owner = item.get("name", "")
-
-        if not image_url:
+        if not playlist.get("image_url"):
             self.show_for("No image available", 2.0)
             return Done()
-
-        ctx.data["playlist"] = {
-            "name": name,
-            "uri": playlist_uri,
-            "image_url": image_url,
-            "owner": owner,
-            "labelled": pl is not None,
-        }
+        ctx.data["playlist"] = playlist
         return Continue()
 
 
