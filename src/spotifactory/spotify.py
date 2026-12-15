@@ -563,6 +563,13 @@ def play_tag(uri: str) -> TagPlay:
             network_speakers.route_audio()     # a Cast/AirPlay speaker, if one is chosen
             dev_id = box_player["id"]
             print(f"[home] {verb} {uri} on Soloist {dev_id!r}", flush=True)
+            if not box_player.get("is_active"):
+                # Taking over can raise Soloist's volume by itself.
+                from spotifactory import soloist_backend
+                try:
+                    soloist_backend.hold_volume(soloist_backend.get_volume())
+                except Exception as e:
+                    print(f"[home] Soloist volume: {e}", flush=True)
             try:
                 get_client().transfer_playback(dev_id, force_play=False)
             except Exception:
