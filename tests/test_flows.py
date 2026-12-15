@@ -126,6 +126,35 @@ class TestRebootShutdownConfirm:
         assert run.call_args.args[0] == ["sudo", "-n", "systemctl", verb]
         assert r._message[0] in ("Rebooting...", "Shutting down...")
 
+    def test_reboot_leaves_its_message_on_screen_while_the_pi_restarts(self):
+        r = _runner()
+        r.display.device.persist = False
+        with patch("spotifactory.runner.sys.platform", "linux"), \
+             patch("spotifactory.runner.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=0, stderr="")
+            self._confirm(r, "Reboot")
+        assert r._message[:2] == ("Rebooting...", "Back in ~1 minute")
+        assert r.display.device.persist is True
+
+    def test_shutdown_lets_the_screen_go_blank(self):
+        r = _runner()
+        r.display.device.persist = False
+        with patch("spotifactory.runner.sys.platform", "linux"), \
+             patch("spotifactory.runner.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=0, stderr="")
+            self._confirm(r, "Shutdown")
+        assert r.display.device.persist is False
+
+    def test_failed_reboot_lets_the_screen_clear_again(self):
+        r = _runner()
+        r.display.device.persist = False
+        with patch("spotifactory.runner.sys.platform", "linux"), \
+             patch("spotifactory.runner.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=1, stderr="sudo: a password is required")
+            self._confirm(r, "Reboot")
+        assert r._message[0] == "Couldn't reboot"
+        assert r.display.device.persist is False
+
     def test_failure_is_shown_not_swallowed(self):
         r = _runner()
         with patch("spotifactory.runner.sys.platform", "linux"), \
