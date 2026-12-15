@@ -581,30 +581,51 @@ class Runner:
         self._show("Checking for", "updates...")
 
         def work() -> None:
-            try:
-                state_dir().mkdir(parents=True, exist_ok=True)
-                (state_dir() / "update-requested").touch()
+            self._message = (*self._run_updater(), time.monotonic() + 5.0)    # the main loop draws it
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _run_updater(self) -> tuple[str, str]:
+        """Start the updater and wait for it; return what to say about it.
+
+        Only a status the updater wrote during this run counts: the file is
+        cleared first, since an older one (say "updated" from last night)
+        would be misread. If the updater was already running (the nightly
+        timer), systemctl waits for that run, which may not have seen our
+        request and so may have stopped because the box was in use: our
+        request is then still there, so start it once more."""
+        state = state_dir()
+        status, request = state / "update-status", state / "update-requested"
+        error = ""
+        try:
+            state.mkdir(parents=True, exist_ok=True)
+            status.unlink(missing_ok=True)
+            request.touch()
+            for _ in range(2):
                 result = subprocess.run(["sudo", "-n", "systemctl", "start", "spotifactory-update"],
                                         capture_output=True, text=True, timeout=900)
                 error = result.stderr.strip() if result.returncode else ""
-            except Exception as e:
-                error = str(e)
-            try:
-                words = (state_dir() / "update-status").read_text().split()
-            except OSError:
-                words = []
-            if words[:1] == ["current"]:
-                note = ("Up to date", words[1] if len(words) > 1 else "")
-            elif words[:2] == ["rolled", "back"]:
-                note = ("Update failed", "kept the old one")
-            elif words[:1] == ["error"]:
-                note = ("Couldn't update", "no internet?")
-            else:
-                print(f"[runner] update: {error or words}", flush=True)
-                note = ("Couldn't update", "Run setup.sh again")
-            self._message = (*note, time.monotonic() + 5.0)    # the main loop draws it
-
-        threading.Thread(target=work, daemon=True).start()
+                if not request.exists() or status.exists() or "password" in error:
+                    break
+        except Exception as e:
+            error = str(e)
+        try:
+            words = status.read_text().split()
+        except OSError:
+            words = []
+        if words[:1] == ["current"]:
+            return ("Up to date", words[1] if len(words) > 1 else "")
+        if words[:1] == ["updated"]:
+            return ("Updated", words[1] if len(words) > 1 else "")
+        if words[:2] == ["rolled", "back"]:
+            return ("Update failed", "kept the old one")
+        if words[:1] == ["error"]:
+            return ("Couldn't update", "no internet?")
+        print(f"[runner] update: {error or words or 'no result'}", flush=True)
+        if "password" in error:
+            # The sudo rule for the updater is missing (box set up before it).
+            return ("Couldn't update", "Run setup.sh again")
+        return ("Couldn't update", "try again later")
 
     def _prev_track(self) -> None:
         try:
