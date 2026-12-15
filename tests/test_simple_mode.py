@@ -288,3 +288,50 @@ def test_state_is_never_one_behind(monkeypatch):
     for status in ("playing", "paused", "idle"):
         ws.status = status
         assert sb.get_state()["status"] == status
+
+
+def test_a_volume_jump_on_takeover_is_put_back(soloist, monkeypatch):
+    """Seen once on a box: taking over raised Soloist from 40 to 100."""
+    import threading
+    soloist.state["is_active"] = False
+    started = []
+    monkeypatch.setattr(threading, "Thread",
+                        lambda target, **kw: started.append(target) or type("T", (), {"start": lambda self: None})())
+
+    def activate_jumps(command, answer=None, **fields):
+        soloist.sent.append((command, fields))
+        if command == "activate":
+            soloist.state["volume"] = 100
+        if command == "set_volume":
+            soloist.state["volume"] = fields["volume"]
+        return soloist.state if answer else None
+    soloist.send = activate_jumps
+    monkeypatch.setattr(sb, "_HOLD_POLL_SECS", 0)
+    monkeypatch.setattr(sb, "_HOLD_SECS", 0.05)
+
+    sb.play_tag("spotify:album:other")
+    assert len(started) == 1
+    started[0]()                                   # the background check
+    assert ("set_volume", {"volume": 40}) in soloist.sent
+    assert soloist.state["volume"] == 40
+
+
+def test_no_volume_check_when_soloist_is_already_playing(soloist, monkeypatch):
+    import threading
+    started = []
+    monkeypatch.setattr(threading, "Thread",
+                        lambda target, **kw: started.append(target) or type("T", (), {"start": lambda self: None})())
+    sb.play_tag("spotify:album:other")
+    assert started == []
+
+
+def test_a_lower_volume_is_left_alone(soloist, monkeypatch):
+    monkeypatch.setattr(sb, "_HOLD_POLL_SECS", 0)
+    soloist.state["volume"] = 20
+    import threading
+    started = []
+    monkeypatch.setattr(threading, "Thread",
+                        lambda target, **kw: started.append(target) or type("T", (), {"start": lambda self: None})())
+    sb.hold_volume(40, secs=0.02)
+    started[0]()
+    assert not any(c == "set_volume" for c, _ in soloist.sent)

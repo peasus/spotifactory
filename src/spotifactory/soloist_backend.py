@@ -319,11 +319,43 @@ def _in_context(state: dict, uri: str) -> bool:
     return uri == _last_tag_uri and loaded and not context.startswith("spotify:album:")
 
 
+_HOLD_SECS = 4.0
+_HOLD_POLL_SECS = 0.5
+
+
+def hold_volume(before: int | None, secs: float | None = None) -> None:
+    """Taking over playback can raise Soloist's volume by itself (seen once:
+    40 to 100 the first time the box became the playing device). For a few
+    seconds after a takeover, put back the volume it had before if it went up,
+    in the background so the screen doesn't wait. A volume someone lowers is
+    left alone."""
+    if before is None:
+        return
+    import threading
+    import time
+
+    def run() -> None:
+        deadline = time.monotonic() + (_HOLD_SECS if secs is None else secs)
+        while time.monotonic() < deadline:
+            try:
+                now = get_volume()
+                if now is not None and now > before:
+                    print(f"[soloist] volume jumped {before} -> {now} on takeover; "
+                          f"putting it back", flush=True)
+                    set_volume(before)
+            except Exception as e:
+                print(f"[soloist] volume check: {e}", flush=True)
+                return
+            time.sleep(_HOLD_POLL_SECS)
+    threading.Thread(target=run, daemon=True, name="soloist-volume").start()
+
+
 def _start(uri: str | None) -> None:
     """Make the box the playing device, then play `uri` (None: resume)."""
     global _last_tag_uri
     state = get_state()
     if not state.get("is_active"):
+        hold_volume(_volume(state))
         _command("activate")
     if uri and not _in_context(state, uri):
         _command("play", uri=uri)
