@@ -30,7 +30,9 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(player_login, "SOLOIST", str(binary))
     monkeypatch.setattr(player_login, "DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(player_login, "KEY_MARKER", str(tmp_path / "cfg" / "soloist-key-set"))
-    with patch("spotifactory.services.restart_player") as restart:
+    with patch("spotifactory.services.stop_player") as stop, \
+         patch("spotifactory.services.restart_player") as restart:
+        restart.stop = stop
         yield player_login, tmp_path, restart
 
 
@@ -48,15 +50,36 @@ def test_saving_a_key_stores_it_through_stdin_and_restarts_the_player(box):
     assert player_login.save_key(KEY)
     assert (tmp / "data" / "key").read_text().strip() == KEY
     assert player_login.has_key()
+    restart.stop.assert_called_once()
     restart.assert_called_once()
 
 
 def test_a_key_soloist_turns_down_is_not_marked_saved(box):
     player_login, _, restart = box
-    assert not player_login.save_key("spak_rejected0000")
     assert not player_login.save_key("not a key")
+    restart.stop.assert_not_called()                # not a key: the player is left alone
+    assert not player_login.save_key("spak_rejected0000")
     assert not player_login.has_key()
-    restart.assert_not_called()
+    restart.stop.assert_called_once()               # stopped to free the data folder...
+    restart.assert_called_once()                    # ...and started again with the old key
+
+
+def test_the_player_is_stopped_while_the_key_is_saved(box):
+    # The running player locks its data folder, so setup-api-key fails
+    # ("cannot lock data directory") unless the player is stopped first.
+    player_login, _, restart = box
+    calls = []
+    restart.stop.side_effect = lambda: calls.append("stop")
+    restart.side_effect = lambda: calls.append("restart")
+    real_run = player_login.subprocess.run
+
+    def run(cmd, *a, **kw):
+        if "setup-api-key" in cmd:
+            calls.append("setup")
+        return real_run(cmd, *a, **kw)
+    with patch.object(player_login.subprocess, "run", side_effect=run):
+        assert player_login.save_key(KEY)
+    assert calls == ["stop", "setup", "restart"]
 
 
 def test_what_the_player_still_needs(box, monkeypatch):

@@ -62,19 +62,29 @@ def has_key() -> bool:
 def save_key(key: str) -> bool:
     """Store `key` in Soloist's data folder (`soloist setup-api-key` reads it
     from stdin, so it never shows in a process list or a log), then (re)start
-    the player with it. False if it isn't a key or Soloist turned it down."""
+    the player with it. False if it isn't a key or Soloist turned it down.
+
+    The running player keeps a lock on the data folder, and setup-api-key
+    refuses to write while it does ("cannot lock data directory"), so the
+    player is stopped first and started again afterwards either way: a box
+    that already had a key keeps playing with it when the new one fails."""
     key = (key or "").strip()
     if not valid_key(key) or not installed():
         return False
     os.makedirs(_path(DATA_DIR), exist_ok=True)
+    services.stop_player()
     try:
         result = subprocess.run([SOLOIST, "setup-api-key", "--data-dir", _path(DATA_DIR)],
                                 input=key + "\n", capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"[player] couldn't save the Soloist key: {e}", flush=True)
+        services.restart_player()
         return False
     if result.returncode != 0:
-        print(f"[player] Soloist didn't take the key (exit {result.returncode})", flush=True)
+        # Soloist's message names the problem (never the key itself).
+        why = (result.stderr or result.stdout or "").strip()
+        print(f"[player] Soloist didn't take the key (exit {result.returncode}): {why}", flush=True)
+        services.restart_player()
         return False
     marker = _path(KEY_MARKER)
     os.makedirs(os.path.dirname(marker), exist_ok=True)
