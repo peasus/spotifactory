@@ -12,8 +12,16 @@ commands, so no audio goes over its Wi-Fi: no AirPlay dropouts, one volume.
 
 - One method for every Sonos: UPnP is on S1 and S2 speakers alike. The local
   WebSocket API (`wss://<ip>:1443`, its undocumented `loadContent`) is S2-only, so it
-  isn't used. Others have played Spotify this way on Era 100, Play:5, Play:1,
-  Playbar and Roam (SoCo PR #1010, Aug 2026).
+  isn't used.
+- Evidence so far, none of it ours: single Spotify tracks sent with the household's
+  account details played on Era 100, Play:5, Play:1, Playbar and Roam (SoCo PR #1010,
+  Aug 2026). That isn't quite what we send: ShareLink queues a whole album or playlist
+  with a generic account descriptor. Home Assistant users play Spotify playlists that
+  way, and a Sonos-side fault broke it for them for a few days in December 2024.
+- **Era 100 is the open question.** In July 2026 ours accepted Spotify in its queue,
+  then stopped after about 24 seconds (see below). Service type 3079 is service id 12
+  (12 x 256 + 7), so the newer reports use the same service and don't explain that
+  failure. Other recent models (Era 300, Arc Ultra, Move 2) have no reports either way.
 - Works in every Spotify mode, with no Spotify login: nothing goes through the
   Web API or the developer app.
 - Buttons go to the Sonos too: play/pause, next/previous, seek, shuffle/repeat
