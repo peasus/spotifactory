@@ -109,6 +109,11 @@ class Runner:
         self._seek_shown_until = 0.0
         self._seek_lock = threading.Lock()
         self._seek_sending = False
+        # Skips queued by the joystick, sent in order off the UI thread so
+        # the screen keeps drawing while Spotify answers.
+        self._skip_queue: list[int] = []
+        self._skip_lock = threading.Lock()
+        self._skip_sending = False
         self._note_recent_update()
 
         if first_task_class is not None:
@@ -203,7 +208,7 @@ class Runner:
                 threading.Thread(target=self._send_seek, daemon=True).start()
             return
         if skip == direction and self._in_home_scan():
-            self._next_track() if direction > 0 else self._prev_track()
+            self._skip(direction)
 
     def handle_seek_hold(self, direction: int) -> None:
         """Left (-1) or right (+1) still held: move the scrub target on."""
@@ -606,19 +611,40 @@ class Runner:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _prev_track(self) -> None:
-        try:
-            from spotifactory.backend import prev_track
-            prev_track()
-        except Exception:
-            pass
+    def _skip(self, direction: int) -> None:
+        """Next (+1) or previous (-1) track. The screen changes now; the
+        command goes to Spotify off the UI thread, so a few quick presses
+        don't freeze the display while each one waits on the network."""
+        step = self._task.current_step
+        step.note_skip(direction)
+        with self._skip_lock:
+            self._skip_queue.append(direction)
+            start = not self._skip_sending
+            self._skip_sending = True
+        if start:
+            threading.Thread(target=self._send_skips, args=(step,), daemon=True).start()
 
-    def _next_track(self) -> None:
-        try:
-            from spotifactory.backend import next_track
-            next_track()
-        except Exception:
-            pass
+    def _send_skips(self, step) -> None:
+        from spotifactory.backend import next_track, prev_track
+        failed = False
+        while True:
+            with self._skip_lock:
+                if not self._skip_queue:
+                    self._skip_sending = False
+                    break
+                direction = self._skip_queue.pop(0)
+            started = time.monotonic()
+            try:
+                next_track() if direction > 0 else prev_track()
+            except Exception as e:
+                print(f"[runner] skip: {e}", flush=True)
+                failed = True
+            took = time.monotonic() - started
+            if took > 1.0:
+                print(f"[runner] skip took {took:.1f}s", flush=True)
+        step.poll_soon()                        # show the new track as soon as Spotify has it
+        if failed:
+            self._message = ("Couldn't skip", "", time.monotonic() + 2.0)
 
     def _toggle_shuffle(self) -> None:
         """Flip the shuffle icon now, then confirm (or revert) from Spotify off the UI thread."""
