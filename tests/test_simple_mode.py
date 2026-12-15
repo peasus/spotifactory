@@ -57,6 +57,7 @@ class FakeSoloist:
 def soloist(monkeypatch):
     fake = FakeSoloist(dict(ALBUM_STATE))
     monkeypatch.setattr(sb, "_client", fake)
+    monkeypatch.setattr(sb, "_last_tag_uri", None)
     monkeypatch.setattr("spotifactory.player_login.signed_in", lambda: True)
     monkeypatch.setattr("spotifactory.network_speakers.route_audio", lambda: False)
     monkeypatch.setattr("spotifactory.network_speakers.after_play", lambda *a, **k: None)
@@ -239,3 +240,51 @@ def test_switching_to_simple_saves_the_mode(monkeypatch, tmp_path):
     assert "MUSIC_BACKEND='soloist'" in env_file.read_text()
     with patch("spotifactory.player_login.needs_setup", return_value=None):
         assert isinstance(UseSimpleStep().run(ctx), Done)
+
+
+def test_album_tag_starts_its_album_while_a_playlist_plays_one_of_its_tracks(soloist):
+    """Joe's box, 2026-12-15: the tag resumed the playlist instead."""
+    soloist.state = {**ALBUM_STATE, "context": {"uri": "spotify:playlist:p1"}}
+    sb.play_tag("spotify:album:a1")
+    assert ("play", {"uri": "spotify:album:a1"}) in soloist.sent
+
+
+def test_last_tag_carries_on_with_the_autoplay_after_it(soloist):
+    sb.play_tag("spotify:album:a1")
+    soloist.state = {**PLAYLIST_STATE, "context": {"uri": "spotify:station:album:a1"}}
+    soloist.sent.clear()
+    sb.play_tag("spotify:album:a1")
+    assert ("play", {}) in soloist.sent
+    sb.play_tag("spotify:album:other")
+    assert ("play", {"uri": "spotify:album:other"}) in soloist.sent
+
+
+def test_state_is_never_one_behind(monkeypatch):
+    """Soloist sends a playback_state on connecting and on changes, unasked;
+    those must not be taken for the answer to a later get_state."""
+    import json
+
+    class Socket:
+        def __init__(self):
+            self.status, self.inbox = "paused", []
+            self.push()
+
+        def push(self):
+            self.inbox.append(json.dumps({"type": "playback_state", "status": self.status}))
+
+        def send(self, text):
+            if json.loads(text)["command"] == "get_state":
+                self.push()
+
+        def recv(self):
+            return self.inbox.pop(0)
+
+    ws = Socket()
+    client = sb._Client()
+    monkeypatch.setattr(client, "_connect", lambda: setattr(client, "_ws", ws) or ws)
+    monkeypatch.setattr(sb, "_waiting", lambda s: bool(s.inbox))
+    monkeypatch.setattr(sb, "_client", client)
+    assert sb.get_state()["status"] == "paused"
+    for status in ("playing", "paused", "idle"):
+        ws.status = status
+        assert sb.get_state()["status"] == status
