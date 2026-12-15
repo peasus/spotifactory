@@ -12,8 +12,11 @@ class ItemDef:
     action: str | None = None   # "back", "home", "reboot", "shutdown", "confirm", "cancel"
     data: Any = None            # arbitrary payload stored in ctx.data["selected"] on confirm
     backend: str | tuple[str, ...] | None = None  # only shown with this backend (or these)
+    when: Any = None            # optional callable: shown only while it returns True
 
     def shown(self) -> bool:
+        if self.when is not None and not self.when():
+            return False
         if self.backend is None:
             return True
         from spotifactory import backend

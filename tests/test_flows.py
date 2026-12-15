@@ -99,7 +99,7 @@ class TestRebootShutdownConfirm:
     @pytest.mark.parametrize("label,title", [("Reboot", "Reboot?"), ("Shutdown", "Shut down?")])
     def test_needs_confirmation_and_defaults_to_cancel(self, label, title):
         r = _runner()
-        labels = [i.label for i in r.nav.current.menu.items]
+        labels = [i.label for i in r.nav.current.items]   # the shown ones
         r.nav.current.selected_index = labels.index(label)
         with patch("spotifactory.runner.subprocess.run") as run:
             r.handle_select()
@@ -109,7 +109,7 @@ class TestRebootShutdownConfirm:
         assert r.nav.current.menu.title == "Main Menu"
 
     def _confirm(self, r, label):
-        labels = [i.label for i in r.nav.current.menu.items]
+        labels = [i.label for i in r.nav.current.items]   # the shown ones
         r.nav.current.selected_index = labels.index(label)
         r.handle_select()                      # into the confirm menu
         r.nav.current.move_down()              # Cancel -> the action
@@ -782,7 +782,7 @@ class TestUpdates:
         with patch("spotifactory.runner.sys.platform", "linux"), \
              patch("spotifactory.runner.subprocess.run") as run:
             run.return_value = MagicMock(returncode=0, stderr="")
-            labels = [i.label for i in r.nav.current.menu.items]
+            labels = [i.label for i in r.nav.current.items]   # the shown ones
             r.nav.current.selected_index = labels.index("Check for Updates")
             r.handle_select()
             assert _wait_for(lambda: r._message and r._message[0] == "Up to date")
