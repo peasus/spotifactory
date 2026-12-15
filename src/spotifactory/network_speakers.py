@@ -10,6 +10,11 @@ slider moves the speaker's own volume (cast_volume.py).
 
 The chosen one is kept in .env (settings.py) by its full row id, e.g.
 "cast:192.168.86.31:8009:<uuid>" or "owntone:<output id>".
+
+Off for now (December 2026): streaming from the box to Cast and AirPlay
+skipped too often on beta testers' networks, so these speakers are hidden
+from Choose Speaker unless SPOTIFACTORY_NETWORK_SPEAKERS=1 is in .env, and a
+box that had one chosen goes back to its Bluetooth speaker at startup.
 """
 from __future__ import annotations
 
@@ -19,6 +24,12 @@ from spotifactory import audio_route, cast_direct, cast_volume, owntone
 
 ID_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_ID"
 NAME_KEY = "SPOTIFACTORY_NETWORK_SPEAKER_NAME"
+ENABLED_KEY = "SPOTIFACTORY_NETWORK_SPEAKERS"
+
+
+def enabled() -> bool:
+    """Cast and AirPlay speakers are offered (off unless .env turns them on)."""
+    return os.environ.get(ENABLED_KEY, "").strip().lower() in ("1", "true", "yes", "on")
 
 
 class NetworkSpeakerError(Exception):
@@ -31,6 +42,12 @@ def is_network_id(device_id: str | None) -> bool:
 
 def chosen() -> tuple[str, str] | None:
     """(row id, name) of the network speaker in use, or None."""
+    if not enabled():
+        return None
+    return _saved()
+
+
+def _saved() -> tuple[str, str] | None:
     device_id = os.environ.get(ID_KEY, "").strip()
     if not is_network_id(device_id):
         return None
@@ -41,6 +58,8 @@ def speakers() -> list[dict]:
     """Cast speakers the box finds itself, then OwnTone's AirPlay speakers.
     Cast always goes the box's own way: it works on networks that hide
     speakers from OwnTone, and with Cast groups."""
+    if not enabled():
+        return []
     current = chosen()
     current_id = current[0] if current else None
     rows: list[dict] = []
@@ -84,6 +103,8 @@ def select(device: dict) -> None:
     saved first, so it stands if the speaker doesn't answer right now; raises
     NetworkSpeakerError then."""
     from spotifactory.settings import save_setting
+    if not enabled():
+        raise NetworkSpeakerError("Cast and AirPlay speakers are turned off")
     if device.get("needs_pairing"):
         raise NetworkSpeakerError("needs pairing (PIN), not supported yet")
     previous = chosen()
@@ -132,7 +153,7 @@ def release() -> None:
     """Stop using a network speaker (another speaker was chosen, or Music
     Assistant mode): audio back to the box's own speaker."""
     from spotifactory.settings import save_setting
-    current = chosen()
+    current = _saved()
     if current is None:
         return
     save_setting(ID_KEY, "")
@@ -141,3 +162,16 @@ def release() -> None:
     if local:
         audio_route.route_to(local)
     _stop(current[0])
+
+
+def forget_if_disabled() -> None:
+    """At startup: a box that had a Cast/AirPlay speaker chosen before they
+    were turned off goes back to its own (Bluetooth) speaker."""
+    if enabled() or _saved() is None:
+        return
+    print(f"[speakers] Cast/AirPlay is off: leaving {_saved()[1]!r} for the box's own speaker",
+          flush=True)
+    try:
+        release()
+    except Exception as e:
+        print(f"[speakers] couldn't release the network speaker: {e}", flush=True)
