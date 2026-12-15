@@ -62,6 +62,12 @@ def _retire_raspotify() -> None:
         _systemctl_user("disable", "--now", RASPOTIFY)
 
 
+def stop_player() -> bool:
+    """Stop the box's Spotify player, e.g. so a new API key can be saved
+    (Soloist locks its data folder while it runs)."""
+    return _systemctl_user("stop", PLAYER)
+
+
 def restart_player() -> bool:
     """Restart the box's Spotify player, e.g. after it got its API key."""
     _systemctl_user("reset-failed", PLAYER)
