@@ -30,6 +30,7 @@ def env(monkeypatch, tmp_path):
     # The volume follower (cast_volume.py) has its own tests.
     monkeypatch.setattr("spotifactory.cast_volume.follow", lambda *a, **k: None)
     monkeypatch.setattr("spotifactory.cast_volume.stop", lambda: None)
+    monkeypatch.setenv("SPOTIFACTORY_NETWORK_SPEAKERS", "1")    # off by default; on for these tests
     return monkeypatch
 
 
@@ -305,3 +306,41 @@ def test_discovery_also_asks_every_address_on_the_network():
         found = cast_direct.discover(timeout=0.3)
     assert ("192.168.86.27", 5353) in sent and cast_direct.MDNS_ADDR in sent
     assert [d["name"] for d in found] == ["Ceiling speakers"]
+
+
+def test_cast_and_airplay_are_off_by_default(env):
+    from spotifactory import network_speakers
+    env.delenv("SPOTIFACTORY_NETWORK_SPEAKERS")
+    env.setenv("SPOTIFACTORY_NETWORK_SPEAKER_ID", GROUP_ID)
+    with patch("spotifactory.cast_direct.speakers") as cast, \
+         patch("spotifactory.owntone.speakers") as airplay:
+        assert network_speakers.speakers() == []
+    cast.assert_not_called()
+    airplay.assert_not_called()
+    assert network_speakers.chosen() is None          # tags play on the box's own speaker
+    assert network_speakers.route_audio() is False
+    with pytest.raises(network_speakers.NetworkSpeakerError):
+        network_speakers.select({"id": GROUP_ID, "name": "Kitchen group"})
+
+
+def test_a_saved_cast_speaker_is_let_go_when_they_are_off(env):
+    from spotifactory import network_speakers
+    env.delenv("SPOTIFACTORY_NETWORK_SPEAKERS")
+    env.setenv("SPOTIFACTORY_NETWORK_SPEAKER_ID", GROUP_ID)
+    env.setenv("SPOTIFACTORY_NETWORK_SPEAKER_NAME", "Ceiling speakers")
+    with patch("spotifactory.audio_route.local_sink", return_value="bluez_output.X"), \
+         patch("spotifactory.audio_route.route_to") as route, \
+         patch("spotifactory.cast_direct.stop") as stop_cast:
+        network_speakers.forget_if_disabled()
+    route.assert_called_once_with("bluez_output.X")
+    stop_cast.assert_called_once_with(GROUP_ID)
+    import os
+    assert os.environ.get("SPOTIFACTORY_NETWORK_SPEAKER_ID", "") == ""
+
+
+def test_nothing_to_forget_when_they_are_on(env):
+    from spotifactory import network_speakers
+    env.setenv("SPOTIFACTORY_NETWORK_SPEAKER_ID", GROUP_ID)
+    with patch.object(network_speakers, "release") as release:
+        network_speakers.forget_if_disabled()
+    release.assert_not_called()

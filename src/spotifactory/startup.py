@@ -187,6 +187,9 @@ def main() -> None:
         from spotifactory.tasks.reauth import PlayerLoginTask
         first_task_class = PlayerLoginTask
 
+    from spotifactory import network_speakers
+    network_speakers.forget_if_disabled()   # Cast/AirPlay off: back to Bluetooth
+
     # ---------------------------------------------------------- Bluetooth
     import os as _os
     _mac = _os.environ.get("SPOTIFACTORY_SPEAKER_MAC", "").strip()
