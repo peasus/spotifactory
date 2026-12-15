@@ -220,3 +220,32 @@ def test_track_uri_from_the_sonos_uri():
     assert _track_uri("x-sonos-spotify:spotify%3atrack%3a7azylXFRsebfrIoAtwfjaB?sid=12") == \
         "spotify:track:7azylXFRsebfrIoAtwfjaB"
     assert _track_uri("x-rincon-mp3radio://x") is None
+
+
+def test_a_speaker_with_a_new_address_is_found_again(zone, monkeypatch):
+    from spotifactory import sonos_direct
+
+    class Gone:
+        ip_address = "10.0.0.99"
+
+        @property
+        def group(self):
+            raise ConnectionError("no route to host")
+
+    monkeypatch.setenv(sonos_direct.UID_KEY, zone.uid)
+    monkeypatch.setenv(sonos_direct.NAME_KEY, zone.player_name)
+    monkeypatch.setattr(sonos_direct, "_rooms", {zone.uid: Gone()})
+    monkeypatch.setattr(sonos_direct, "_discover", lambda: [zone])
+    assert sonos_direct._coordinator() is zone
+
+
+def test_the_first_minute_is_logged(zone, monkeypatch, capsys):
+    from spotifactory import sonos_direct
+    states = iter(["TRANSITIONING", "PLAYING", "STOPPED", "PAUSED_PLAYBACK"])
+    monkeypatch.setattr(zone, "get_current_transport_info", lambda: {
+        "current_transport_state": next(states), "current_transport_status": "OK"})
+    monkeypatch.setattr(sonos_direct, "_WATCH_POLL_SECS", 0)
+    monkeypatch.setattr(sonos_direct, "_watching", 7)
+    sonos_direct._watch(zone, ALBUM, 7)
+    out = capsys.readouterr().out
+    assert "TRANSITIONING (OK)" in out and "STOPPED (OK)" in out

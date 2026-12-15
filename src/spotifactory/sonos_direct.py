@@ -20,6 +20,7 @@ import html
 import os
 import re
 import threading
+import time
 import urllib.parse
 import urllib.request
 
@@ -141,12 +142,20 @@ def _room():
 
 def _coordinator():
     """The group coordinator for the chosen room: transport commands go there."""
-    zone = _room()
-    try:
-        group = zone.group
-        return group.coordinator if group and group.coordinator else zone
-    except Exception as e:
-        raise _explain(e) from e
+    for attempt in (1, 2):
+        zone = _room()
+        try:
+            group = zone.group
+            return group.coordinator if group and group.coordinator else zone
+        except OSError as e:
+            # No answer there (requests' errors are OSErrors): the router may
+            # have given the speaker a new address, so look for it once more.
+            _rooms.clear()
+            if attempt == 2:
+                raise _explain(e) from e
+            print(f"[sonos] no answer at {zone.ip_address}, looking again", flush=True)
+        except Exception as e:
+            raise _explain(e) from e
 
 
 def _explain(e: Exception) -> SonosError:
@@ -183,7 +192,41 @@ def _queue_and_play(uri: str) -> None:
     except Exception as e:
         raise _explain(e) from e
     _last_uri = uri
-    print(f"[sonos] playing {uri} on {coordinator.player_name!r}", flush=True)
+    print(f"[sonos] queued {uri} on {coordinator.player_name!r}", flush=True)
+    _watch_start(coordinator, uri)
+
+
+_WATCH_SECS = 60.0
+_WATCH_POLL_SECS = 2.0
+_watching = 0               # number of the newest watch; older ones give up
+
+
+def _watch_start(coordinator, uri: str) -> None:
+    """Log what the Sonos does in the first minute: an Era 100 once took an
+    album, then stopped by itself after 24 s (docs/sonos.md)."""
+    global _watching
+    _watching += 1
+    threading.Thread(target=_watch, args=(coordinator, uri, _watching),
+                     daemon=True, name="sonos-watch").start()
+
+
+def _watch(coordinator, uri: str, number: int) -> None:
+    started = time.monotonic()
+    last = None
+    while number == _watching and time.monotonic() - started < _WATCH_SECS:
+        try:
+            info = coordinator.get_current_transport_info()
+        except Exception as e:
+            print(f"[sonos] watch: {type(e).__name__}: {e}", flush=True)
+            return
+        state = info.get("current_transport_state", "")
+        if state != last:
+            print(f"[sonos] {time.monotonic() - started:.0f}s: {state} "
+                  f"({info.get('current_transport_status', '?')})", flush=True)
+            last = state
+        if state == "PAUSED_PLAYBACK":
+            return                       # paused by someone, nothing to learn
+        time.sleep(_WATCH_POLL_SECS)
 
 
 def _state() -> str:

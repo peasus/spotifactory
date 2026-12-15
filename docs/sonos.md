@@ -42,7 +42,8 @@ What the household needs, and what the box says otherwise:
 | The room awake on the network (a Move or Roam on Wi-Fi, not asleep or on Bluetooth) | `not found` |
 
 To test on a real Sonos: choose the room, place an album tag, then a playlist tag,
-and watch `journalctl -u spotifactory -f` for `[sonos] playing …` or the error.
+and watch `journalctl -u spotifactory -f` for `[sonos] queued …`, then what
+the Sonos does in the first minute (it should reach and stay `PLAYING`), or the error.
 With more than one Spotify account in the Sonos app, the first one is used.
 
 ## Which route, and why (research, December 2026; not yet tested on our own Sonos)
