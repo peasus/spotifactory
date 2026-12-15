@@ -12,6 +12,19 @@ from spotifactory.tasks.reauth import ReAuthTask
 from spotifactory.tasks.speaker import SpeakerTask
 from spotifactory.tasks.wifi_setup import WifiSetupTask
 
+
+def _music_source_shown() -> bool:
+    """Gift boxes run Spotify Simple and never need another music source, so
+    the menu stays out of their way. A box set to another source, or one with
+    SPOTIFACTORY_ADVANCED=1 in .env, shows it."""
+    import os
+
+    from spotifactory import backend
+    if not backend.is_simple():
+        return True
+    return os.environ.get("SPOTIFACTORY_ADVANCED", "").strip().lower() in ("1", "true", "yes")
+
+
 MENUS: dict[str, MenuDef] = {
     "main": MenuDef("Main Menu", [
         ItemDef("Print Album",    task=CaptureTask),
@@ -20,7 +33,9 @@ MENUS: dict[str, MenuDef] = {
         ItemDef("Choose Speaker", task=SpeakerTask),
         ItemDef("Bluetooth",      task=BluetoothTask),
         ItemDef("Connect Spotify", task=ReAuthTask, backend="spotify"),
-        ItemDef("Music Source",   submenu="music_source"),
+        # Simple mode: the speaker key and "pick Spotifactory" again.
+        ItemDef("Set Up Speaker", task=ReAuthTask, backend="soloist"),
+        ItemDef("Music Source",   submenu="music_source", when=_music_source_shown),
         ItemDef("Scan Tag",       action="home"),
         ItemDef("Check for Updates", action="update"),
         ItemDef("WiFi Setup",     task=WifiSetupTask),

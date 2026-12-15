@@ -55,7 +55,7 @@
       <a href="#ai">Build it with an AI helper</a>
       <a href="#parts">1. Get the parts</a>
       <a href="#print">2. Print the case</a>
-      <a href="#spotify-app">3. Make a Spotify app</a>
+      <a href="#spotify-app">3. Spotify app (optional)</a>
       <a href="#pi">4. Set up the Pi</a>
       <a href="#assemble">5. Put it together</a>
       <a href="#first-start">6. First start</a>
@@ -152,8 +152,9 @@ enclosure/.venv/bin/python enclosure/check.py   # fit and printability checks</c
       </section>
 
       <section id="spotify-app" aria-labelledby="h-app">
-        <h2 id="h-app">3. Make a Spotify app</h2>
-        <p>The box signs in to Spotify through a developer app. Spotify only lets five people use an app while it's in development mode, so make your own. It's free and takes a few minutes. You won't need a client secret.</p>
+        <h2 id="h-app">3. Make a Spotify app (optional)</h2>
+        <div class="callout"><p><strong>Most boxes can skip this step.</strong> New boxes start in <strong>Spotify Simple</strong> mode: they play on their own Bluetooth speaker or on a Sonos, and setup only asks for a speaker key. You only need a developer app if the box should also start music on Spotify Connect speakers such as Echos or Alexa groups. Then add <code>MUSIC_BACKEND=spotify</code> to <code>deploy/provision.env</code> along with the ID below.</p></div>
+        <p>In that mode the box signs in to Spotify through a developer app. Spotify only lets five people use an app while it's in development mode, so make your own. It's free and takes a few minutes. You won't need a client secret.</p>
         <ol class="steps-n">
           <li><div><p>Go to the <a href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a> and log in with your Spotify account. Accept the developer terms if it asks.</p></div></li>
           <li><div><p>Choose <strong>Create app</strong> and fill in:</p>
