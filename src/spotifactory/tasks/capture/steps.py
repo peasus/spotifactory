@@ -39,9 +39,9 @@ class FetchInfoStep(Step):
         self.artist: str = ""
 
     def run(self, ctx: TaskContext) -> StepOutcome:
-        from spotifactory.spotify import get_now_playing
-        self.status = "Checking Spotify..."
-        info = get_now_playing()
+        from spotifactory import backend
+        self.status = f"Checking {backend.short_label()}..."
+        info = backend.get_now_playing()
         if info is None:
             self.show_for("Nothing playing", 2.0)
             return Done()
@@ -99,21 +99,15 @@ class FetchArtStep(Step):
 
 
 def _pause_local_playback() -> bool:
-    """Pause Spotify if it's playing on this device's Raspotify.
+    """Pause if it's playing on this box's own speaker.
 
     The Pi Zero 2W has one radio for WiFi and Bluetooth, so streaming to the BT
     speaker while uploading to the Instax over Bluetooth makes the audio stutter.
     Music on other devices (Sonos, phone) is left alone. Returns True if paused.
     """
     try:
-        from spotifactory.spotify import get_client
-        sp = get_client()
-        playback = sp.current_playback()
-        device_name = ((playback or {}).get("device") or {}).get("name", "")
-        is_local = device_name.lower().startswith("spotifactory")
-        if playback and playback.get("is_playing") and is_local:
-            sp.pause_playback()
-            return True
+        from spotifactory import backend
+        return backend.pause_if_local()
     except Exception as e:
         print(f"[print] couldn't pause playback: {e}", flush=True)
     return False
@@ -121,8 +115,8 @@ def _pause_local_playback() -> bool:
 
 def _resume_playback() -> None:
     try:
-        from spotifactory.spotify import get_client
-        get_client().start_playback()
+        from spotifactory import backend
+        backend.resume()
     except Exception as e:
         print(f"[print] couldn't resume playback: {e}", flush=True)
 
@@ -208,6 +202,10 @@ class _WriteTagStep(Step):
     def _uri(self, ctx: TaskContext) -> str:
         raise NotImplementedError
 
+    def _extra(self, ctx: TaskContext) -> list[str]:
+        """More links after the first (other services' links to the same album)."""
+        return []
+
     def run(self, ctx: TaskContext) -> StepOutcome:
         from spotifactory.hardware.rfid import read_next, wait_until_clear
 
@@ -217,12 +215,13 @@ class _WriteTagStep(Step):
         def stop() -> bool:
             return self._cancel.is_set() or time.monotonic() >= deadline
 
-        uri = self._uri(ctx)
+        from spotifactory.spotify import share_link
+        uri = share_link(self._uri(ctx))
         again = Continue(next_step=self.step_name)
         try:
             offered = ctx.data.pop("tag_offered", None)
             if offered and ctx.data.pop("selected", None) == "overwrite":
-                return self._write(uri, offered["uid"], stop)
+                return self._write(uri, offered["uid"], stop, self._extra(ctx))
             # A print's tag goes on a tag placed now, not the one already
             # there; and a tag we were told not to overwrite has to go.
             if self.fresh_tag or offered:
@@ -242,22 +241,27 @@ class _WriteTagStep(Step):
                 self.artist = ""
                 self.show_for("Tag already set", 1.5)
                 return Continue()
+            if has and _same_link(has, uri):
+                # This album written the old way (spotify:, which phones
+                # don't open): rewrite it, keeping the tag's other links.
+                extra = self._extra(ctx) or (card.get("uris") or [])[1:]
+                return self._write(uri, card["uid"], stop, extra)
             if has:
                 ctx.data["tag_offered"] = card
                 return PushMenu(menu=_overwrite_menu(_describe(has)), on_confirm=again, on_cancel=again)
-            return self._write(uri, card["uid"], stop)
+            return self._write(uri, card["uid"], stop, self._extra(ctx))
         except Exception as e:
             print(f"[capture] RFID error: {e}", flush=True)
             self.artist = ""
             self.show_for(f"RFID error: {e}", 3.0)
             return Done()
 
-    def _write(self, uri: str, uid: str, stop) -> StepOutcome:
+    def _write(self, uri: str, uid: str, stop, extra: list[str] = ()) -> StepOutcome:
         """Write to the tag we just read, and no other."""
         from spotifactory.hardware.rfid import TagWriteError, write_uri
         self.status, self.artist = "Writing tag...", ""
         try:
-            if write_uri(uri, terminate=stop, uid=uid):
+            if write_uri(uri, terminate=stop, uid=uid, extra=_fit(uri, extra)):
                 print(f"[capture] wrote {uri} to tag {uid}", flush=True)
                 return Continue()
         except TagWriteError as e:
@@ -276,20 +280,48 @@ class _WriteTagStep(Step):
         return Done()
 
 
+# The smallest tags (NTAG213) hold 144 bytes of NDEF; leave room for the
+# first link and the record headers.
+_TAG_LINK_BYTES = 120
+
+
+def _fit(uri: str, extra) -> list[str]:
+    """The extra links that fit on a small tag after `uri`, in order."""
+    kept, used = [], len(uri)
+    for link in extra or ():
+        if used + len(link) + 5 > _TAG_LINK_BYTES:
+            break
+        kept.append(link)
+        used += len(link) + 5
+    return kept
+
+
+def _same_link(a: str, b: str) -> bool:
+    """Two links to the same Spotify item (a spotify: URI and its web link)."""
+    from spotifactory.spotify import pick_uri
+    return pick_uri([a]) is not None and pick_uri([a]) == pick_uri([b])
+
+
 def _describe(uri: str) -> str:
     """What a tag holds, for the overwrite question."""
-    if not uri.startswith("spotify:"):
+    from spotifactory import backend
+    if not backend.is_music_assistant():
+        from spotifactory.spotify import pick_uri
+        uri = pick_uri([uri]) or uri          # a web link: name it like a spotify: one
+    if not backend.is_music_assistant() and not uri.startswith("spotify:"):
         return "something else"
     try:
-        from spotifactory.spotify import uri_name
-        return uri_name(uri)
+        return backend.uri_name(uri)
     except Exception:
-        return "another " + uri.split(":")[1]
+        return "another " + uri.split(":")[1] if uri.startswith("spotify:") else "something else"
 
 
 class ScanStep(_WriteTagStep):
     def _uri(self, ctx: TaskContext) -> str:
         return ctx.data["info"].album_uri
+
+    def _extra(self, ctx: TaskContext) -> list[str]:
+        return list(getattr(ctx.data["info"], "links", None) or [])[1:]
 
 
 class DoneStep(Step):
@@ -308,64 +340,19 @@ class DoneStep(Step):
 
 class FetchPlaylistInfoStep(Step):
     def run(self, ctx: TaskContext) -> StepOutcome:
-        self.status = "Checking Spotify..."
+        self.status = f"Checking {backend.short_label()}..."
         try:
-            from spotifactory.spotify import get_client
-            sp = get_client()
-            playback = sp.current_playback()
+            playlist = backend.playlist_info()
         except Exception as e:
-            self.show_for(f"Spotify error: {str(e)[:20]}", 3.0)
+            self.show_for(f"{backend.short_label()} error: {str(e)[:20]}", 3.0)
             return Done()
-
-        if not playback:
-            self.show_for("Nothing playing", 2.0)
-            return Done()
-
-        context = playback.get("context")
-        if not context or context.get("type") != "playlist":
+        if playlist is None:
             self.show_for("No playlist playing", 2.0)
             return Done()
-
-        playlist_uri = context["uri"]
-        playlist_id = playlist_uri.split(":")[-1]
-
-        self.status = "Fetching playlist..."
-        pl = None
-        try:
-            # sp.playlist() adds additional_types=track which causes 404 on
-            # auto-generated playlists; use _get directly to avoid it.
-            pl = sp._get(f"playlists/{playlist_id}")
-        except Exception as e:
-            if "404" not in str(e):
-                self.show_for(f"Playlist error: {str(e)[:20]}", 3.0)
-                return Done()
-            # Auto-generated playlists (Discover Weekly, Daily Mix, radio) are
-            # not accessible via the public API. Fall back to the current
-            # track's album art so the tag is still useful.
-
-        if pl is not None:
-            images = pl.get("images", [])
-            name = pl.get("name", "Unknown Playlist")
-            owner = pl.get("owner", {}).get("display_name", "")
-            image_url = images[0]["url"] if images else None
-        else:
-            item = playback.get("item", {})
-            album_images = item.get("album", {}).get("images", [])
-            image_url = album_images[0]["url"] if album_images else None
-            name = "Auto Playlist"
-            owner = item.get("name", "")
-
-        if not image_url:
+        if not playlist.get("image_url"):
             self.show_for("No image available", 2.0)
             return Done()
-
-        ctx.data["playlist"] = {
-            "name": name,
-            "uri": playlist_uri,
-            "image_url": image_url,
-            "owner": owner,
-            "labelled": pl is not None,
-        }
+        ctx.data["playlist"] = playlist
         return Continue()
 
 
@@ -457,25 +444,13 @@ class ChooseTagTargetStep(Step):
     """What's playing: its album, and its playlist if it's playing from one."""
 
     def run(self, ctx: TaskContext) -> StepOutcome:
-        self.status = "Checking Spotify..."
+        from spotifactory import backend
+        self.status = f"Checking {backend.short_label()}..."
         try:
-            from spotifactory.spotify import get_client, uri_name
-            playback = get_client().current_playback()
+            targets = backend.tag_targets()
         except Exception as e:
-            self.show_for(f"Spotify error: {str(e)[:20]}", 3.0)
+            self.show_for(f"{backend.short_label()} error: {str(e)[:20]}", 3.0)
             return Done()
-        item = (playback or {}).get("item") or {}
-        album = item.get("album") or {}
-        targets = []
-        if album.get("uri"):
-            targets.append({"uri": album["uri"], "label": album.get("name") or "This album"})
-        context = (playback or {}).get("context") or {}
-        if context.get("type") == "playlist":
-            try:
-                name = uri_name(context["uri"])
-            except Exception:
-                name = "This playlist"
-            targets.append({"uri": context["uri"], "label": f"Playlist: {name}"})
         if not targets:
             self.show_for("Nothing playing", 2.0)
             return Done()
@@ -493,7 +468,11 @@ class WriteChosenTagStep(_WriteTagStep):
         # Kept apart: the overwrite question replaces ctx.data["selected"].
         if "tag_target" not in ctx.data:
             ctx.data["tag_target"] = ctx.data["selected"]["uri"]
+            ctx.data["tag_extra"] = list(ctx.data["selected"].get("extra") or [])
         return ctx.data["tag_target"]
+
+    def _extra(self, ctx: TaskContext) -> list[str]:
+        return ctx.data.get("tag_extra", [])
 
 
 class TagWrittenStep(Step):

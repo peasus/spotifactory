@@ -11,11 +11,29 @@ from spotifactory.tasks.base import (
 )
 
 
+def _bluetooth_speaker_name() -> str | None:
+    """Name of the Bluetooth speaker the box is connected to, if any."""
+    try:
+        from spotifactory.hardware import bluetooth
+        for dev in bluetooth.paired_devices():
+            if dev.get("connected") and dev.get("audio"):
+                return dev.get("name")
+    except Exception as e:
+        print(f"[speaker] Bluetooth lookup failed: {e}", flush=True)
+    return None
+
+
+def _is_box(d: dict) -> bool:
+    """The box's own player (Raspotify), which plays over Bluetooth."""
+    return (d.get("name") or "").lower().startswith("spotifactory")
+
+
 def _devices_menu(devices: list[dict]):
     from spotifactory.menu.definitions import ItemDef, MenuDef
+    bt_name = _bluetooth_speaker_name() if any(_is_box(d) for d in devices) else None
     items = [
         ItemDef(
-            label=_device_label(d),
+            label=_device_label(d, bt_name),
             action="confirm",
             data=d,
         )
@@ -25,37 +43,24 @@ def _devices_menu(devices: list[dict]):
     return MenuDef("Choose Speaker", items, visible_rows=4)
 
 
-def _device_label(d: dict) -> str:
+def _device_label(d: dict, bt_name: str | None = None) -> str:
+    """The box's own entry says where it plays: "Spotifactory (Sonos Move)"
+    with a Bluetooth speaker connected, "Spotifactory (Bluetooth)" without."""
     name = d.get("name", "Unknown")
+    if _is_box(d):
+        name = f"{name} ({bt_name or 'Bluetooth'})"
     return f"{name} *" if d.get("is_active") else name
-
-
-def _sonos_devices(listed: list[dict]) -> list[dict]:
-    """Sonos rooms Spotify didn't list (it hides them while idle), when the
-    Connect helper is installed to play them (spotifactory/connect.py)."""
-    from spotifactory import connect
-    if not connect.available():
-        return []
-    try:
-        from spotifactory.hardware.sonos import connect_speakers
-        found = connect_speakers()
-    except Exception as e:
-        print(f"[speaker] Sonos discovery failed: {e}", flush=True)
-        return []
-    ids = {d.get("id") for d in listed}
-    return [d for d in found if d["id"] not in ids]
 
 
 class FetchDevicesStep(Step):
     def run(self, ctx: TaskContext) -> StepOutcome:
         self.status = "Finding devices..."
         try:
-            from spotifactory.spotify import get_devices
-            devices = get_devices()
+            from spotifactory import backend
+            devices = backend.list_speakers()
         except Exception as e:
             self.show_for(f"Error: {str(e)[:20]}", 3.0)
             return Done()
-        devices = devices + _sonos_devices(devices)
 
         if not devices:
             self.show_for("No devices found", 2.0)
@@ -86,16 +91,11 @@ class SetDeviceStep(Step):
             self.show_for("Would switch to", 2.0)
             return Done()
 
-        from spotifactory.spotify import set_active_device, transfer_playback
-
-        # Save first: the choice stands even if the speaker is asleep right now
-        # (idle Echos are listed but return 404 until something wakes them).
-        restricted = bool(device.get("is_restricted"))
-        set_active_device(device["id"], name, restricted=restricted)
+        from spotifactory import backend
 
         self.status = "Switching..."
         try:
-            transfer_playback(device["id"], restricted=restricted)
+            backend.choose_speaker(device)   # saved even if the move fails
         except Exception as e:
             print(f"[speaker] transfer to {name!r} failed: {e}", flush=True)
             self.artist = "Not responding now"

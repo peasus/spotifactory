@@ -1,6 +1,79 @@
 # Sonos Integration Status
 
-## Playing through the Connect route (experimental, untested on a real Sonos)
+## Playing directly on the Sonos (December 2026, untested on a real Sonos yet)
+
+`src/spotifactory/sonos_direct.py`. **Choose Speaker** lists every Sonos room on
+the network. When one is chosen, a tag's album or playlist is queued **on the Sonos
+itself** over the local network, in the form the Sonos app uses for Spotify (SoCo's
+ShareLink plugin: `AddURIToQueue` with `x-rincon-cpcontainer:…spotify%3aalbum%3a…`
+and a `SA_RINCON3079_X_#Svc3079-0-Token` / `2311` descriptor). The Sonos then
+streams Spotify with the account linked in the Sonos app. The box only sends
+commands, so no audio goes over its Wi-Fi: no AirPlay dropouts, one volume.
+
+- One method for every Sonos: UPnP is on S1 and S2 speakers alike. The local
+  WebSocket API (`wss://<ip>:1443`, its undocumented `loadContent`) is S2-only, so it
+  isn't used.
+- Evidence so far, none of it ours: single Spotify tracks sent with the household's
+  account details played on Era 100, Play:5, Play:1, Playbar and Roam (SoCo PR #1010,
+  Aug 2026). That isn't quite what we send: ShareLink queues a whole album or playlist
+  with a generic account descriptor. Home Assistant users play Spotify playlists that
+  way, and a Sonos-side fault broke it for them for a few days in December 2024.
+- **Era 100 is the open question.** In July 2026 ours accepted Spotify in its queue,
+  then stopped after about 24 seconds (see below). Service type 3079 is service id 12
+  (12 x 256 + 7), so the newer reports use the same service and don't explain that
+  failure. Other recent models (Era 300, Arc Ultra, Move 2) have no reports either way.
+- Works in every Spotify mode, with no Spotify login: nothing goes through the
+  Web API or the developer app.
+- Buttons go to the Sonos too: play/pause, next/previous, seek, shuffle/repeat
+  (Sonos play modes) and volume (the group's). The home screen reads what's
+  playing from the Sonos; the album link and a 640 px cover come from the track's
+  public open.spotify.com page, so Print Album and Write Tag work.
+- Placing the same tag again resumes, unless other music was put on the Sonos since:
+  then the tag starts from the top. Another tag replaces the Sonos queue.
+- Choose Speaker leaves out a room's other entries (its AirPlay one, and the one
+  Spotify lists while it plays Spotify), so each room appears once.
+- Not in Music Assistant mode: Music Assistant plays to Sonos itself.
+
+What the household needs, and what the box says otherwise:
+
+| Needed | Box shows |
+|---|---|
+| Spotify added in the Sonos app (Settings > Services & Voice) | `add Spotify in Sonos` (UPnP error 800/402) |
+| UPnP left on, the default (Sonos app > Account > Privacy & Security > Connection Security) | `turn on UPnP` (HTTP 403) |
+| The room awake on the network (a Move or Roam on Wi-Fi, not asleep or on Bluetooth) | `not found` |
+
+To test on a real Sonos: choose the room, place an album tag, then a playlist tag,
+and watch `journalctl -u spotifactory -f` for `[sonos] queued …`, then what
+the Sonos does in the first minute (it should reach and stay `PLAYING`), or the error.
+With more than one Spotify account in the Sonos app, the first one is used.
+
+## Which route, and why (research, December 2026; not yet tested on our own Sonos)
+
+| Route | Verdict |
+|---|---|
+| **Queue on the Sonos over UPnP** (what we built) | Use this. Home Assistant documents it (it needs Spotify added in the Sonos app and UPnP on), and x2rock measured Spotify queueing working in October 2026 in a household with Beam, One SL and older players. S1 and S2. |
+| **Local `playback:1 loadContent`** (port 1443) | Backup, S2 only, undocumented. Reported working for Spotify on S2 when `accountId` (`sn_N`) is sent (spotatui #391, sonos-swift-sdk #1); one project that left it out got `Failed to enqueue track`. Picks the account and doesn't use UPnP. x2rock saw it restart a speaker on Mixcloud, and x2rocktv saw `play` sent straight after it hang one. |
+| **Sonos's official cloud API** | Can't start a Spotify album by id: only Sonos favorites, Sonos playlists, a partner's own queue, or live radio. Also needs a Sonos login. |
+| **Spotify Web API** | Refuses Sonos (403, restricted device). |
+| **Spotify Connect's internal commands** | Work on S2, and show in the Spotify app, but use private Spotify endpoints. Not for gifts. |
+| **AirPlay or an HTTP stream from the box** | Only for a Sonos without Spotify added: all the audio crosses the box's Wi-Fi. |
+
+Good to know:
+
+- UPnP queueing uses the first Spotify account linked in Sonos. If that person is also
+  listening elsewhere, the two streams compete: one tester's Sonos stopped after ~30 s.
+- Music queued this way isn't a Connect session, so it doesn't show in the Spotify app.
+- Error 800 means the player has no account for the service (x2rock). That, or the shared
+  account, may explain our July 2026 failures; neither is confirmed.
+- The July conclusion below that S2 firmware 82.2 disabled this route for good is out of
+  date: users reported it working again by 13 December 2024, most after a reboot or update.
+
+## Playing through the Connect route (experimental, superseded by the above)
+
+> **Since the switch to Spotify Soloist (December 2026) this route is off on
+> new boxes:** the helper signs in with the login Raspotify saved, and boxes no
+> longer run Raspotify. Boxes that still have `~/.cache/librespot` keep it.
+> Sonos rooms Spotify lists itself (while something plays on them) still work.
 
 Spotify's own apps start music on Sonos through Spotify's internal Connect state
 service, not the Web API. A librespot session can call that service too, which is how

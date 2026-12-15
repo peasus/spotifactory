@@ -5,7 +5,7 @@ import json
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -17,6 +17,12 @@ class TestHasNetwork:
     def test_true_when_connection_succeeds(self):
         from spotifactory.startup import _has_network
         with patch("socket.create_connection"):
+            assert _has_network() is True
+
+    def test_true_when_only_some_probes_work(self):
+        """8.8.8.8 is blocked on some networks; any probe getting through counts."""
+        from spotifactory.startup import _has_network
+        with patch("socket.create_connection", side_effect=[OSError, OSError, MagicMock()]):
             assert _has_network() is True
 
     def test_false_on_oserror(self):
@@ -73,8 +79,9 @@ class TestBtReconnectLoop:
                    **bt["set_out"]) as set_out, \
              patch("spotifactory.hardware.bluetooth.move_sink_inputs") as move, \
              patch("spotifactory.startup.time.sleep", side_effect=side), \
+             patch.dict("os.environ", {"SPOTIFACTORY_SPEAKER_MAC": "AA:BB:CC:DD:EE:FF"}), \
              pytest.raises(self._Stop):
-            _bt_reconnect_loop("AA:BB:CC:DD:EE:FF")
+            _bt_reconnect_loop()
         return set_out, move
 
     def test_routes_once_when_already_connected(self):
@@ -91,6 +98,19 @@ class TestBtReconnectLoop:
         )
         assert set_out.call_count == 2
         move.assert_called_once()
+
+
+    def test_lets_go_of_a_forgotten_speaker(self):
+        # Menu > Bluetooth > Forget clears the setting; the loop stops reconnecting.
+        from spotifactory.startup import _bt_reconnect_loop
+        with patch("spotifactory.hardware.bluetooth.is_connected", return_value=False) as conn, \
+             patch("spotifactory.hardware.bluetooth.reconnect") as reconnect, \
+             patch("spotifactory.startup.time.sleep", side_effect=[None, self._Stop()]), \
+             patch.dict("os.environ", {"SPOTIFACTORY_SPEAKER_MAC": ""}), \
+             pytest.raises(self._Stop):
+            _bt_reconnect_loop()
+        conn.assert_not_called()
+        reconnect.assert_not_called()
 
 
 class TestSplash:
@@ -177,6 +197,7 @@ class TestStartupMain:
             "run_platform": stack.enter_context(patch("spotifactory.startup._run_platform")),
             "auth": stack.enter_context(patch("spotifactory.auth_server.run_pkce_auth")),
             "subprocess": stack.enter_context(patch("subprocess.run")),
+            "services": stack.enter_context(patch("spotifactory.services.apply")),
         }
         return stack, mocks
 
@@ -189,39 +210,40 @@ class TestStartupMain:
         m["auth"].assert_not_called()
         m["subprocess"].assert_not_called()
 
-    def test_launches_wifi_connect_when_offline(self):
+    def test_opens_on_wifi_setup_when_offline(self):
+        """Offline: the app starts on WiFi setup instead of blocking (or
+        exiting and restarting forever), so Menu works."""
         from spotifactory import startup
+        from spotifactory.tasks.wifi_setup import WifiSetupTask
         stack, m = self._patches(network_up=False)
-        with stack, patch("spotifactory.startup._has_network", return_value=True):
+        with stack:
             startup.main()
-        cmd = m["subprocess"].call_args[0][0]
-        assert cmd[0] == "wifi-connect"
-        assert "--portal-ssid" in cmd
-        m["run_platform"].assert_called_once()
+        m["run_platform"].assert_called_once_with(ANY, WifiSetupTask)
+        m["subprocess"].assert_not_called()
 
-    def test_wifi_connect_uses_spotifactory_portal_page(self):
-        from spotifactory import startup
-        stack, m = self._patches(network_up=False)
-        with stack, patch("spotifactory.startup._has_network", return_value=True):
-            startup.main()
-        cmd = m["subprocess"].call_args[0][0]
-        ui_dir = Path(cmd[cmd.index("--ui-directory") + 1])
-        assert (ui_dir / "index.html").exists()
+    def test_wifi_setup_leaves_to_the_menu(self):
+        from spotifactory.tasks.wifi_setup import WifiSetupTask
+        assert WifiSetupTask.cancel_to_menu is True
 
-    def test_exits_if_still_offline_after_wifi_connect(self):
+    def test_opens_on_the_login_when_no_token(self):
+        """No login: the app starts anyway, on the login screen, instead of
+        waiting in startup where no button works."""
         from spotifactory import startup
-        stack, m = self._patches(network_up=False)
-        with stack, patch("spotifactory.startup._has_network", return_value=False), \
-             pytest.raises(SystemExit):
-            startup.main()
-        m["run_platform"].assert_not_called()
-
-    def test_launches_pkce_auth_when_no_token(self):
-        from spotifactory import startup
+        from spotifactory.tasks.reauth import FirstBootLoginTask
         stack, m = self._patches(token_valid=False)
         with stack:
             startup.main()
-        m["auth"].assert_called_once()
+        m["auth"].assert_not_called()
+        m["run_platform"].assert_called_once_with(ANY, FirstBootLoginTask)
+
+    def test_music_assistant_mode_needs_no_spotify_login(self):
+        from spotifactory import startup
+        stack, m = self._patches(token_valid=False)
+        with stack, patch.dict("os.environ", {"MUSIC_BACKEND": "music_assistant"}), \
+             patch("spotifactory.music_assistant.has_login", return_value=True):
+            startup.main()
+        m["services"].assert_called_once_with("music_assistant")
+        m["run_platform"].assert_called_once_with(ANY, None)
 
     def test_skips_auth_when_token_present(self):
         from spotifactory import startup
@@ -229,6 +251,7 @@ class TestStartupMain:
         with stack:
             startup.main()
         m["auth"].assert_not_called()
+        m["run_platform"].assert_called_once_with(ANY, None)
 
 
 # ---------------------------------------------------------------------------
@@ -357,3 +380,19 @@ def test_provisioning_file_fills_env(tmp_path):
     assert "NFC_PORT=tty:USB1" in lines and "# NFC_PORT=tty:USB0" not in lines
     assert "KEEP=me" in lines and "# Spotify" in lines
     assert lines[-1] == "NEW_KEY=x=y"
+
+
+class TestPollForCode:
+    def test_keeps_polling_through_network_blips(self):
+        """DNS isn't always ready right after joining WiFi: a failed poll
+        must not end the login screen."""
+        import io
+        import urllib.error
+        from spotifactory import auth_server as mod
+        ok = MagicMock()
+        ok.read.return_value = b'{"code": "abc"}'
+        with patch("urllib.request.urlopen",
+                   side_effect=[urllib.error.URLError("Temporary failure in name resolution"),
+                                ConnectionResetError(), ok]), \
+             patch("time.sleep"):
+            assert mod._poll_for_code("https://relay", "s1", timeout=60) == "abc"

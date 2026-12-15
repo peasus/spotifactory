@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=DM+Mono:wght@400;500&family=Caveat:wght@500;700&display=swap">
-<link rel="stylesheet" href="/style.css?v=ef70e67e">
+<link rel="stylesheet" href="/style.css?v=b4ff1b05">
 </head>
 <body>
 <header class="top">
@@ -32,6 +32,8 @@
     <nav class="nav" aria-label="Site">
       <a href="/#how">How it works</a>
       <a href="/why-spotify" aria-current="page">Why only Spotify?</a>
+      <a href="/gallery">Gallery</a>
+      <a href="/setup">Set up</a>
       <a href="/build">Build one</a>
       <a href="https://github.com/peasus/spotifactory">GitHub</a>
     </nav>
@@ -54,6 +56,7 @@
       <a href="#streaming">2. Streaming to a speaker</a>
       <a href="#art">3. Album art</a>
       <a href="#others">The other services</a>
+      <a href="#music-assistant">Music Assistant</a>
     </nav>
 
     <div class="prose">
@@ -67,7 +70,7 @@
       <section id="streaming" aria-labelledby="h-streaming">
         <h2 id="h-streaming">2. Streaming to a speaker</h2>
         <p>The music has to come out of a real speaker. <strong>Spotify Connect</strong> lets the box send the album to any Connect speaker in your home.</p>
-        <p>The box can also be the speaker. It runs <a href="https://github.com/dtcooper/raspotify">Raspotify</a>, an open-source Connect receiver, and plays to a Bluetooth speaker you pair with it. In the Spotify app it shows up as <strong>Spotifactory</strong>, like any other speaker.</p>
+        <p>The box can also be the speaker. It runs <a href="https://github.com/spotify/soloist">Spotify Soloist</a>, Spotify's own Connect player for homemade speakers, and plays to a Bluetooth speaker you pair with it, or streams on to a Cast or AirPlay speaker on your WiFi. Spotify asks each home to make a free key for it once, with a Premium login. In the Spotify app it shows up as <strong>Spotifactory</strong>, like any other speaker.</p>
       </section>
 
       <section id="art" aria-labelledby="h-art">
@@ -92,6 +95,19 @@
         </div>
         <p>"Unofficial" matters more than it sounds. A Spotifactory is meant to sit on a shelf for years and just work, often in someone else's house. Tools that could break with any update, or get an account flagged, aren't a good fit.</p>
         <p>If another service opens up all three, the box can learn it.</p>
+      </section>
+
+      <section id="music-assistant" aria-labelledby="h-music-assistant">
+        <h2 id="h-music-assistant">Music Assistant, for advanced users</h2>
+        <p>If you already run your own <a href="https://music-assistant.io">Music Assistant</a> server, usually alongside Home Assistant, the box can use it instead of Spotify. Music Assistant does the three jobs itself: it plays the music, sends it to your speakers and has the album art. That means you can use whichever services you've set up in it.</p>
+        <p>To switch, go to <strong>Menu &gt; Music Source &gt; Music Assistant</strong>. The box shows a QR code. It opens a short page where you enter your server's address and an access token, which you make under your user profile in Music Assistant. On a brand-new box you can press Menu on the Spotify sign-in screen and go there straight away, without a Spotify account.</p>
+        <ul>
+          <li><strong>Print Album</strong> prints whatever is playing on your chosen Music Assistant player.</li>
+          <li><strong>Choose Speaker</strong> lists Music Assistant's players. The box's own Bluetooth speaker shows up in Music Assistant as <strong>Spotifactory</strong>.</li>
+          <li>Tags store the album's links, so a photo plays from any service your server can use for that album.</li>
+          <li>The box doesn't talk to Spotify at all in this mode, so Print Playlist and Connect Spotify are hidden.</li>
+        </ul>
+        <div class="callout"><p>This mode is new and less tested than Spotify. You need a Music Assistant server on the same network, and you can switch back any time from <strong>Music Source</strong>.</p></div>
         <div class="next">
           <a href="/">&larr; Back to Spotifactory</a>
           <a href="/build">How to build one &rarr;</a>

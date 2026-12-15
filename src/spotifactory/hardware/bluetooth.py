@@ -369,7 +369,7 @@ def set_bt_audio_output(mac: str) -> bool:
 
     PipeWire names BT sinks as bluez_output.AA_BB_CC_DD_EE_FF.1.
     Uses pactl (PulseAudio compat layer) to set the default sink so
-    Raspotify's ALSA output routes to the speaker automatically.
+    Soloist's ALSA output routes to the speaker automatically.
     Returns False if pactl failed (sink not up yet, or PipeWire unreachable).
     """
     sink = "bluez_output." + mac.replace(":", "_") + ".1"
@@ -388,10 +388,10 @@ def set_bt_audio_output(mac: str) -> bool:
 
 
 def move_sink_inputs(mac: str) -> None:
-    """Move all active PipeWire sink inputs (e.g. librespot) to the BT speaker.
+    """Move all active PipeWire sink inputs (e.g. Soloist) to the BT speaker.
 
     set_bt_audio_output() updates the default for new streams; this redirects
-    any stream that is already running so Raspotify switches without restarting.
+    any stream that is already running so Soloist switches without restarting.
     """
     sink = "bluez_output." + mac.replace(":", "_") + ".1"
     try:
@@ -408,3 +408,51 @@ def move_sink_inputs(mac: str) -> None:
                 )
     except Exception as e:
         print(f"[bluetooth] move-sink-input: {e}", flush=True)
+
+
+def paired_devices() -> list[dict]:
+    """Paired devices, each {"mac", "name", "connected", "audio"}; audio is
+    True for speakers and headphones (they offer an Audio Sink)."""
+    try:
+        out = subprocess.run(["bluetoothctl", "devices", "Paired"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[bluetooth] paired list: {e}", flush=True)
+        return []
+    devices = []
+    for line in out.splitlines():
+        m = re.match(r"Device ([0-9A-Fa-f:]{17}) ?(.*)", line.strip())
+        if not m:
+            continue
+        mac, name = m.group(1).upper(), m.group(2).strip() or m.group(1).upper()
+        try:
+            info = subprocess.run(["bluetoothctl", "info", mac],
+                                  capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            info = ""
+        devices.append({
+            "mac": mac,
+            "name": name,
+            "connected": "Connected: yes" in info,
+            "audio": "Audio Sink" in info,
+        })
+    return devices
+
+
+def disconnect(mac: str) -> None:
+    """Disconnect a device, keeping it paired. Does not raise."""
+    try:
+        subprocess.run(["bluetoothctl", "disconnect", mac], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[bluetooth] disconnect {mac}: {e}", flush=True)
+
+
+def forget(mac: str) -> bool:
+    """Unpair a device (bluetoothctl remove)."""
+    try:
+        result = subprocess.run(["bluetoothctl", "remove", mac],
+                                capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[bluetooth] forget {mac}: {e}", flush=True)
+        return False
+    return result.returncode == 0

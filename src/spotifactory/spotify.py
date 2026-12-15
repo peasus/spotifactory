@@ -2,12 +2,18 @@ from __future__ import annotations
 
 import functools
 import os
-from dataclasses import dataclass
+import re
 from dotenv import load_dotenv
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError, SpotifyPKCE
 
+from spotifactory.backend.types import ChosenDevice, NowPlayingInfo, TagPlay
+
 load_dotenv()
+
+LABEL = "Spotify"
+SHORT_LABEL = "Spotify"
+NO_LINK = ("No Spotify link", "on this tag")
 
 SCOPES = [
     "user-read-playback-state",
@@ -15,25 +21,6 @@ SCOPES = [
     "user-read-currently-playing",
     "playlist-read-private",
 ]
-
-
-@dataclass
-class NowPlayingInfo:
-    track_name: str
-    artist_name: str
-    album_name: str               # for a podcast episode: the show
-    album_uri: str | None         # None for local files
-    artwork_url: str | None
-    shuffle_active: bool = False
-    context_uri: str | None = None  # playlist/album/artist the track is playing from
-    is_playing: bool = True
-    device_name: str | None = None
-    track_uri: str | None = None
-    track_number: int | None = None
-    progress_ms: int = 0
-    duration_ms: int = 0
-    repeat_state: str = "off"     # "off", "context" (album/playlist) or "track"
-    total_tracks: int | None = None   # on the track's album
 
 
 _client: spotipy.Spotify | None = None
@@ -45,13 +32,6 @@ _DEVICE_NAME_KEY = "SPOTIFACTORY_DEVICE_NAME"
 # Set for a speaker the Web API won't control (Sonos): it's played through
 # the Connect route instead (spotifactory/connect.py).
 _DEVICE_RESTRICTED_KEY = "SPOTIFACTORY_DEVICE_RESTRICTED"
-
-
-@dataclass
-class ChosenDevice:
-    id: str
-    name: str
-    restricted: bool = False
 
 
 class _DevicePKCE(SpotifyPKCE):
@@ -455,8 +435,11 @@ _album_lengths: dict[str, int] = {}
 
 
 @_with_auth_retry
-def album_length_ms(album_uri: str) -> int:
-    """Total running time of an album (remembered: albums don't change)."""
+def album_length_ms(album_uri: str) -> int | None:
+    """Total running time of an album (remembered: albums don't change).
+    None for anything that isn't an album, such as a podcast show."""
+    if not album_uri.startswith("spotify:album:"):
+        return None
     if album_uri not in _album_lengths:
         sp = get_client()
         page = sp.album_tracks(album_uri, limit=50)
@@ -466,3 +449,319 @@ def album_length_ms(album_uri: str) -> int:
             page = sp.next(page) if page.get("next") else None
         _album_lengths[album_uri] = total
     return _album_lengths[album_uri]
+
+
+# ---------------------------------------------------------------------------
+# The rest of the backend interface (see spotifactory/backend)
+# ---------------------------------------------------------------------------
+
+def has_login() -> bool:
+    """A saved login that Spotify accepts right now."""
+    try:
+        get_now_playing()
+        return True
+    except Exception:
+        return False
+
+
+_SHARE_LINK = re.compile(r"^https?://open\.spotify\.com/(?:intl-[\w-]+/)?(album|playlist|artist|show|track)/([A-Za-z0-9]+)")
+
+
+_SPOTIFY_URI = re.compile(r"^spotify:(album|playlist|artist|show|track):([A-Za-z0-9]+)$")
+
+
+def share_link(uri: str) -> str:
+    """The open.spotify.com link for a spotify: URI (anything else as it is).
+    Tags get this form: phones only open web links from a tag (iPhones
+    ignore spotify: links), and pick_uri plays either form."""
+    m = _SPOTIFY_URI.match(uri)
+    return f"https://open.spotify.com/{m.group(1)}/{m.group(2)}" if m else uri
+
+
+def pick_uri(uris: list[str]) -> str | None:
+    """The first Spotify link on a tag, as a spotify: URI. Tags can carry other
+    services' links too (an Apple Music one, or one printed in another mode),
+    and they may come first."""
+    for uri in uris:
+        if uri.startswith("spotify:"):
+            return uri
+        m = _SHARE_LINK.match(uri)
+        if m:
+            return f"spotify:{m.group(1)}:{m.group(2)}"
+    return None
+
+
+# A Sonos S2 the tag couldn't start (no Connect helper): lifting the tag
+# pauses it over the local network instead (see docs/sonos.md).
+_soco_speaker: str | None = None
+
+
+# The tag this box last played, so re-placing it during the autoplay that
+# followed its album carries on with the autoplay.
+_last_tag_uri: str | None = None
+
+
+def _autoplay_after(uri: str, ctx_uri: str | None, alb_uri: str | None) -> bool:
+    """Whether Spotify is on autoplay that followed `uri`, the last tag played:
+    something is loaded and it isn't another album the listener picked."""
+    if uri != _last_tag_uri or (ctx_uri is None and alb_uri is None):
+        return False
+    return not (ctx_uri or "").startswith("spotify:album:")
+
+
+def play_tag(uri: str) -> TagPlay:
+    """Start (or resume) `uri` for a tag just placed, picking the speaker:
+    1. the one chosen in Choose Speaker, with no silent fallback;
+    2. this box's own Soloist;
+    3. whatever Spotify is already playing on."""
+    global _soco_speaker, _last_tag_uri
+    _soco_speaker = None
+    try:
+        from spotifactory.connect import ConnectError
+        from spotifactory.connect import available as connect_available
+
+        # Resume rather than restart from track 1 when the tag is what's
+        # already loaded (even paused): its album or playlist is the playback
+        # context, or it's the tag this box last played and Spotify's autoplay
+        # has carried on from it. Not when only the current track's album
+        # matches: a tag just printed for an autoplay track's album starts
+        # that album.
+        ctx_uri, alb_uri = get_current_context()
+        in_context = ctx_uri == uri or _autoplay_after(uri, ctx_uri, alb_uri)
+        _last_tag_uri = uri
+
+        def _play(device_id: str, restricted: bool | None = None) -> None:
+            start_playback(device_id, None if in_context else uri, restricted=restricted)
+
+        verb = "resume" if in_context else "start"
+
+        chosen = get_active_device()
+        box_chosen = chosen is not None and _is_box_player({"name": chosen.name})
+        if box_chosen:
+            # The box's own speaker was picked in Choose Speaker (on older
+            # boxes, by its old player's id): play through Soloist below.
+            chosen = None
+        if chosen is not None:
+            label = chosen.name or "Chosen speaker"
+            dev_id = resolve_chosen_device(chosen)
+            if dev_id is None:
+                print(f"[home] chosen device {label!r} not listed by Spotify", flush=True)
+                return TagPlay((label, "not available"))
+            print(f"[home] {verb} {uri} on chosen device {label!r} ({dev_id})", flush=True)
+            try:
+                _play(dev_id)
+            except (spotipy.SpotifyException, ConnectError) as e:
+                # Idle Echos stay listed but 404 until woken; a Sonos can
+                # refuse the Connect route the same way.
+                print(f"[home] chosen device {label!r} didn't respond: {e}", flush=True)
+                return TagPlay((label, "not responding"))
+            return TagPlay()
+
+        box_player = find_device_by_name("Spotifactory")
+        if box_player:
+            from spotifactory import network_speakers
+            network_speakers.route_audio()     # a Cast/AirPlay speaker, if one is chosen
+            dev_id = box_player["id"]
+            print(f"[home] {verb} {uri} on Soloist {dev_id!r}", flush=True)
+            try:
+                get_client().transfer_playback(dev_id, force_play=False)
+            except Exception:
+                pass
+            _play(dev_id)
+            network_speakers.after_play()
+            return TagPlay()
+
+        from spotifactory import player_login
+        if box_chosen or (player_login.installed() and player_login.has_key()):
+            # The box's player is set up but nobody has picked it in a
+            # Spotify app yet, so Spotify doesn't list it.
+            print("[home] Soloist isn't signed in: pick Spotifactory in the Spotify app", flush=True)
+            return TagPlay(("Pick Spotifactory", "in Spotify app"))
+
+        # No player on the box: whatever Spotify is playing on.
+        dev = get_playback_device()
+        if dev.restricted and dev.device_id and connect_available():
+            # Sonos S2 playing already: start the tag there through the
+            # Connect route (spotifactory/connect.py).
+            print(f"[home] {verb} {uri} on restricted {dev.name!r} via Connect", flush=True)
+            _play(dev.device_id, restricted=True)
+            return TagPlay()
+        if dev.restricted:
+            print(f"[home] device {dev.name!r} is restricted — pause only via SoCo", flush=True)
+            _soco_speaker = dev.name
+            return TagPlay(("Start in Spotify,", "tag removes pauses"))
+        if dev.device_id is None:
+            return TagPlay(("No speaker:", "Up > Choose Speaker"))
+        print(f"[home] {verb} {uri} on device {dev.device_id!r}", flush=True)
+        _play(dev.device_id)
+        return TagPlay()
+    except Exception as e:
+        _soco_speaker = None
+        reason = getattr(e, "reason", None)
+        if reason == "NO_ACTIVE_DEVICE" or "restricted device" in str(e).lower():
+            return TagPlay(("No speaker:", "Up > Choose Speaker"))
+        print(f"[home] start_playback error: {e}", flush=True)
+        return TagPlay(("Couldn't play", "try again"))
+
+
+def stop_tag() -> None:
+    global _soco_speaker
+    speaker, _soco_speaker = _soco_speaker, None
+    if speaker:
+        from spotifactory.hardware.sonos import pause_speaker
+        pause_speaker(speaker)
+        return
+    pause()
+
+
+def start_tag(uri: str) -> None:
+    global _last_tag_uri
+    from spotifactory.backend import NoSpeakerError
+    _last_tag_uri = uri
+    try:
+        start_playback(get_playback_device_id(), uri)
+    except spotipy.SpotifyException as e:
+        if "device" in str(e).lower() or "restricted" in str(e).lower():
+            raise NoSpeakerError(str(e)) from e
+        raise
+
+
+def pause_if_local() -> bool:
+    """Pause if it's playing on this box's Soloist (the Pi Zero 2 W has one
+    radio for Wi-Fi and Bluetooth, so printing over Bluetooth while streaming
+    to the BT speaker stutters). Other speakers are left alone."""
+    sp = get_client()
+    playback = sp.current_playback()
+    device_name = ((playback or {}).get("device") or {}).get("name", "")
+    if playback and playback.get("is_playing") and device_name.lower().startswith("spotifactory"):
+        sp.pause_playback()
+        return True
+    return False
+
+
+def resume() -> None:
+    get_client().start_playback()
+
+
+def _sonos_speakers(listed: list[dict]) -> list[dict]:
+    """Sonos rooms Spotify didn't list (it hides them while idle), when the
+    Connect helper is installed to play them (spotifactory/connect.py)."""
+    from spotifactory import connect
+    if not connect.available():
+        return []
+    try:
+        from spotifactory.hardware.sonos import connect_speakers
+        found = connect_speakers()
+    except Exception as e:
+        print(f"[speaker] Sonos discovery failed: {e}", flush=True)
+        return []
+    ids = {d.get("id") for d in listed}
+    return [d for d in found if d["id"] not in ids]
+
+
+def _network_speakers(listed: list[dict]) -> list[dict]:
+    """Cast and AirPlay speakers the box can stream to itself (spotifactory/
+    network_speakers.py), minus any Spotify lists itself: a Cast speaker
+    someone is casting to from the Spotify app is better played directly."""
+    from spotifactory import network_speakers
+    try:
+        found = network_speakers.speakers()
+    except Exception as e:
+        print(f"[speaker] network speaker discovery failed: {e}", flush=True)
+        return []
+    names = {(d.get("name") or "").strip().lower() for d in listed}
+    # Speakers that want a PIN (Apple TV) are left out until the box can pair.
+    return [d for d in found
+            if d["name"].strip().lower() not in names and not d.get("needs_pairing")]
+
+
+def list_speakers() -> list[dict]:
+    devices = get_devices()
+    from spotifactory import network_speakers
+    if network_speakers.chosen() is not None:
+        # The box's own device plays for the network speaker, so it isn't
+        # what's "active" from the box's point of view.
+        devices = [dict(d, is_active=False) if _is_box_player(d) else d for d in devices]
+    devices = devices + _sonos_speakers(devices)
+    return devices + _network_speakers(devices)
+
+
+def _is_box_player(device: dict) -> bool:
+    return (device.get("name") or "").lower().startswith("spotifactory")
+
+
+def choose_speaker(device: dict) -> None:
+    from spotifactory import network_speakers
+    if network_speakers.is_network_id(device.get("id")):
+        _choose_network_speaker(device)
+        return
+    network_speakers.release()     # back to the box's own speaker if one was in use
+    # Save first: the choice stands even if the speaker is asleep right now
+    # (idle Echos are listed but return 404 until something wakes them).
+    restricted = bool(device.get("is_restricted"))
+    set_active_device(device["id"], device.get("name", ""), restricted=restricted)
+    transfer_playback(device["id"], restricted=restricted)
+
+
+def _choose_network_speaker(device: dict) -> None:
+    """A Cast or AirPlay speaker: the box's own Soloist plays and the audio
+    is streamed on (spotifactory/network_speakers.py). Tags then go to
+    Soloist, as they do with no speaker chosen."""
+    from spotifactory import network_speakers
+    if device.get("needs_pairing"):
+        raise network_speakers.NetworkSpeakerError("needs pairing (PIN), not supported yet")
+    set_active_device("", "")
+    box_player = find_device_by_name("Spotifactory")
+    try:
+        network_speakers.select(device)     # saved even if the speaker doesn't answer
+    finally:
+        if box_player:
+            get_client().transfer_playback(box_player["id"], force_play=False)
+
+
+def tag_targets() -> list[dict]:
+    """Write Tag: what's playing's album, and its playlist if it's playing from one."""
+    playback = get_client().current_playback()
+    item = (playback or {}).get("item") or {}
+    album = item.get("album") or {}
+    targets = []
+    if album.get("uri"):
+        targets.append({"uri": album["uri"], "label": album.get("name") or "This album"})
+    context = (playback or {}).get("context") or {}
+    if context.get("type") == "playlist":
+        try:
+            name = uri_name(context["uri"])
+        except Exception:
+            name = "This playlist"
+        targets.append({"uri": context["uri"], "label": f"Playlist: {name}"})
+    return targets
+
+
+def playlist_info() -> dict | None:
+    """Print Playlist: the playlist playing now (see backend.playlist_info).
+    Auto playlists (Discover Weekly, Daily Mix, radio) aren't readable
+    through the Web API: they get the current track's cover, unlabelled."""
+    sp = get_client()
+    playback = sp.current_playback()
+    context = (playback or {}).get("context")
+    if not context or context.get("type") != "playlist":
+        return None
+    playlist_uri = context["uri"]
+    pl = None
+    try:
+        # sp.playlist() adds additional_types=track, which 404s on
+        # auto-generated playlists; _get avoids it.
+        pl = sp._get(f"playlists/{playlist_uri.split(':')[-1]}")
+    except Exception as e:
+        if "404" not in str(e):
+            raise
+    if pl is not None:
+        images = pl.get("images") or []
+        return {"name": pl.get("name", "Unknown Playlist"), "uri": playlist_uri,
+                "image_url": images[0]["url"] if images else None,
+                "owner": (pl.get("owner") or {}).get("display_name", ""), "labelled": True}
+    item = playback.get("item") or {}
+    album_images = (item.get("album") or {}).get("images") or []
+    return {"name": "Auto Playlist", "uri": playlist_uri,
+            "image_url": album_images[0]["url"] if album_images else None,
+            "owner": item.get("name", ""), "labelled": False}

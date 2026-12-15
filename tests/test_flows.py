@@ -222,7 +222,7 @@ class TestWriteTagStep:
         with reader.patch():
             assert isinstance(step.run(ctx), Continue)
         assert reader.lift_asked
-        assert reader.writes == [("spotify:album:x", "NEW")]   # only the new tag
+        assert reader.writes == [("https://open.spotify.com/album/x", "NEW")]   # only the new tag
 
     def test_a_tag_with_something_else_asks_first_no_by_default(self):
         step, ctx = self._step()
@@ -234,7 +234,7 @@ class TestWriteTagStep:
             assert reader.writes == []
             ctx.data["selected"] = "overwrite"              # Yes
             assert isinstance(step.run(ctx), Continue)
-        assert reader.writes == [("spotify:album:x", "T")]
+        assert reader.writes == [("https://open.spotify.com/album/x", "T")]
 
     def test_saying_no_to_overwrite_wants_it_lifted_off(self):
         step, ctx = self._step()
@@ -248,10 +248,18 @@ class TestWriteTagStep:
 
     def test_tag_already_right_is_left_alone(self):
         step, ctx = self._step()
-        reader = _FakeReader(placed=[{"uid": "T", "uri": "spotify:album:x"}])
+        reader = _FakeReader(placed=[{"uid": "T", "uri": "https://open.spotify.com/album/x"}])
         with reader.patch():
             assert isinstance(step.run(ctx), Continue)
         assert reader.writes == [] and step.status == "Tag already set"
+
+    def test_same_album_written_the_old_way_is_rewritten_without_asking(self):
+        """Old tags hold spotify:album:x, which phones don't open."""
+        step, ctx = self._step()
+        reader = _FakeReader(placed=[{"uid": "T", "uri": "spotify:album:x"}])
+        with reader.patch():
+            assert isinstance(step.run(ctx), Continue)
+        assert reader.writes == [("https://open.spotify.com/album/x", "T")]
 
     def test_back_asks_before_skipping_no_by_default(self):
         step, ctx = self._step()
@@ -276,9 +284,30 @@ class TestWriteTagStep:
         assert step.artist == "Not NDEF formatted"
 
 
+class TestPhoneReadableLinks:
+    """Tags get open.spotify.com links, which phones open in Spotify."""
+
+    def test_spotify_uris_become_web_links(self):
+        from spotifactory.spotify import share_link, pick_uri
+        assert share_link("spotify:album:x") == "https://open.spotify.com/album/x"
+        assert share_link("spotify:playlist:p") == "https://open.spotify.com/playlist/p"
+        assert share_link("https://music.apple.com/album/1") == "https://music.apple.com/album/1"
+        assert pick_uri([share_link("spotify:album:x")]) == "spotify:album:x"   # still plays
+
+    def test_a_web_link_tag_for_another_album_is_named(self):
+        from spotifactory.tasks.capture.steps import ScanStep
+        step = ScanStep()
+        ctx = TaskContext(data={"info": MagicMock(album_uri="spotify:album:x")})
+        reader = _FakeReader(placed=[{"uid": "T", "uri": "https://open.spotify.com/album/other"}])
+        with reader.patch(), patch("spotifactory.backend.is_music_assistant", return_value=False):
+            out = step.run(ctx)
+        assert out.menu.title == "Overwrite tag?" and out.menu.subtitle == "Has Other Album"
+
+
 class TestNoAppleMusicLinkOnTags:
     """Album tags get the Spotify link only. Tags written earlier with an
-    Apple Music link after it still count as this album and are left alone."""
+    Apple Music link after it still count as this album: only the Spotify
+    link is updated to the web form, and the Apple one is kept."""
 
     APPLE = "https://music.apple.com/album/1440892370"
 
@@ -291,12 +320,20 @@ class TestNoAppleMusicLinkOnTags:
         reader = _FakeReader(placed=[{"uid": "T"}])
         with reader.patch():
             assert isinstance(step.run(ctx), Continue)
-        assert reader.writes == [("spotify:album:x", "T")] and reader.extras == [[]]
+        assert reader.writes == [("https://open.spotify.com/album/x", "T")] and reader.extras == [[]]
 
-    def test_same_album_with_an_old_apple_link_is_left_alone(self):
+    def test_same_album_with_an_old_apple_link_keeps_it(self):
         step, ctx = self._step()
         reader = _FakeReader(placed=[{"uid": "T", "uri": "spotify:album:x",
                                       "uris": ["spotify:album:x", self.APPLE]}])
+        with reader.patch():
+            step.run(ctx)
+        assert reader.writes == [("https://open.spotify.com/album/x", "T")] and reader.extras == [[self.APPLE]]
+
+    def test_web_link_with_an_old_apple_link_is_left_alone(self):
+        step, ctx = self._step()
+        reader = _FakeReader(placed=[{"uid": "T", "uri": "https://open.spotify.com/album/x",
+                                      "uris": ["https://open.spotify.com/album/x", self.APPLE]}])
         with reader.patch():
             step.run(ctx)
         assert reader.writes == [] and step.status == "Tag already set"
@@ -328,7 +365,7 @@ class TestWriteTagFromMenu:
             assert out.menu.title == "Overwrite tag?"
             ctx.data["selected"] = "overwrite"                # the answer replaces the choice...
             assert isinstance(step.run(ctx), Continue)
-        assert reader.writes == [("spotify:album:a", "T")]   # ...but the target was kept
+        assert reader.writes == [("https://open.spotify.com/album/a", "T")]   # ...but the target was kept
 
 
 # ---------------------------------------------------------------------------
@@ -587,10 +624,46 @@ class TestJoystickHome:
             r.handle_right()
             nxt.assert_not_called()             # not on the press...
             r.handle_release(+1)
-            nxt.assert_called_once()            # ...on letting go
+            assert _wait_for(lambda: nxt.call_count == 1)   # ...on letting go
             r.handle_left()
             r.handle_release(-1)
-            prv.assert_called_once()
+            assert _wait_for(lambda: prv.call_count == 1)
+
+    def test_skip_shows_at_once_without_waiting_for_spotify(self):
+        r, step = self._runner(position=10_000)
+        step.tag_uri, step.track_number, step.total_tracks = "spotify:album:x", 3, 12
+        step.status, step.artist = "Song", "Artist"
+        sent = []
+        with patch("spotifactory.spotify.next_track",
+                   side_effect=lambda: (time.sleep(0.3), sent.append(1))):
+            started = time.monotonic()
+            for _ in range(2):
+                r.handle_right()
+                r.handle_release(+1)
+            assert time.monotonic() - started < 0.2      # the joystick never waits on Spotify
+            assert (step.status, step.artist, step.track_number) == ("Next track...", "", 5)
+            assert step.position_ms() < 1_000
+            assert _wait_for(lambda: len(sent) == 2 and not r._skip_sending)
+        assert step._poll_due and not step._skipping     # asks Spotify again right away
+
+    def test_previous_late_in_a_track_restarts_it(self):
+        r, step = self._runner(position=60_000)
+        step.tag_uri, step.track_number, step.status = "spotify:album:x", 3, "Song"
+        with patch("spotifactory.spotify.prev_track"):
+            r.handle_left()
+            r.handle_release(-1)
+            assert (step.status, step.track_number) == ("Song", 3)
+            assert step.position_ms() < 1_000
+            assert _wait_for(lambda: not r._skip_sending)
+
+    def test_failed_skip_says_so(self):
+        r, step = self._runner()
+        with patch("spotifactory.spotify.next_track", side_effect=Exception("offline")):
+            r.handle_right()
+            r.handle_release(+1)
+            assert _wait_for(lambda: r._message is not None)
+        assert r._message[0] == "Couldn't skip"
+        assert not step._skipping
 
     def test_hold_scrubs_instead_of_skipping(self):
         r, step = self._runner()
@@ -971,6 +1044,58 @@ def test_album_length_adds_up_every_page_and_is_remembered():
     sp.album_tracks.assert_called_once()
 
 
+class TestHomeAfterSkip:
+    """After a skip the home screen asks Spotify again within a second
+    instead of waiting for the next 5-second poll, and doesn't flash the
+    old track while Spotify catches up."""
+
+    def test_new_track_shows_within_a_second_without_the_old_one(self, monkeypatch):
+        from spotifactory.backend.types import NowPlayingInfo
+        from spotifactory.hardware import rfid
+        from spotifactory.tasks.home.steps import HomeScanStep
+
+        def info(n):
+            return NowPlayingInfo(track_name=f"Track {n}", artist_name="A", album_name="Al",
+                                  album_uri="spotify:album:x", artwork_url=None,
+                                  shuffle_active=False, context_uri="spotify:album:x",
+                                  is_playing=True, device_name="Box",
+                                  track_uri=f"spotify:track:{n}", track_number=n,
+                                  progress_ms=1_000, duration_ms=200_000,
+                                  repeat_state="off", total_tracks=9)
+
+        playing = {"now": info(1), "polls": 0}
+
+        def now_playing(include_paused=False):
+            playing["polls"] += 1
+            return playing["now"]
+
+        reader = {}
+
+        def fake_watch(on_place, on_remove, terminate):
+            reader["place"] = on_place
+            while not terminate():
+                time.sleep(0.01)
+
+        monkeypatch.setattr(rfid, "watch_tags", fake_watch)
+        monkeypatch.setattr("spotifactory.spotify.get_now_playing", now_playing)
+        monkeypatch.setattr("spotifactory.spotify.album_length_ms", lambda uri: None, raising=False)
+        step = HomeScanStep()
+        threading.Thread(target=step.run, args=(TaskContext(dry_run=True),), daemon=True).start()
+        assert _wait_for(lambda: "place" in reader)
+        reader["place"]({"uid": "u", "uri": "spotify:album:x"})
+        assert _wait_for(lambda: step.status == "Track 1")
+
+        step.note_skip(+1)
+        step.poll_soon()                       # the skip reached Spotify, which still says track 1
+        polls = playing["polls"]
+        assert _wait_for(lambda: playing["polls"] > polls)
+        time.sleep(0.1)
+        assert step.status == "Next track..."  # not back to "Track 1"
+        playing["now"] = info(2)
+        assert _wait_for(lambda: step.status == "Track 2", timeout=1.5)
+        step.cancel()
+
+
 class TestHomeComesBackFromTheMenu:
     """Leaving for the menu and back: the home screen returns as it was, not
     blank until the reader sees the tag again."""
@@ -1073,3 +1198,56 @@ class TestFilmLeft:
         fake.print_image.assert_not_called()
         fake.disconnect.assert_called_once()
         assert status == printer.PrinterStatus(True, photos_left=4, battery_pct=None, charging=True)
+
+
+# ---------------------------------------------------------------------------
+# Waveshare 1.3inch OLED HAT
+# ---------------------------------------------------------------------------
+
+def test_waveshare_joystick_has_its_own_pins_and_the_same_buttons():
+    from spotifactory.input import seengreat
+    pins = {}
+    gpio = MagicMock()
+    gpio.input.side_effect = lambda pin: pins.get(pin, 1)
+    with patch.object(seengreat, "GPIO", gpio):
+        buttons = seengreat.SeenGreatInput(hat="waveshare")
+        for pin, action in [(19, "Up"), (6, "Down"), (13, "Select"), (16, "VolUp"), (21, "Menu")]:
+            pins[pin] = 0
+            assert buttons.read() == action
+            pins[pin] = 1
+            assert buttons.read() is None
+        pins[26] = 0
+        assert buttons.read() == "Left"
+        pins[26], pins[5] = 1, 0
+        assert buttons.read() == "LeftRelease"
+        assert buttons.read() == "Right"
+
+
+def test_hat_comes_from_the_environment_and_unknown_ones_are_refused(monkeypatch):
+    from spotifactory.input import seengreat
+    with patch.object(seengreat, "GPIO", MagicMock()):
+        monkeypatch.setenv("SPOTIFACTORY_HAT", "waveshare")
+        assert seengreat.SeenGreatInput()._mapping is seengreat._MAPPINGS["waveshare"]
+        monkeypatch.delenv("SPOTIFACTORY_HAT")
+        assert seengreat.SeenGreatInput()._mapping is seengreat._MAPPINGS["seengreat"]
+        with pytest.raises(ValueError):
+            seengreat.SeenGreatInput(hat="adafruit")
+
+
+def test_only_the_waveshare_screen_falls_back_to_spi():
+    from spotifactory.display import sh1106 as display
+
+    class NotFound(Exception):
+        pass
+
+    with patch.object(display, "DeviceNotFoundError", NotFound), \
+         patch.object(display, "i2c"), \
+         patch.object(display, "spi") as spi, \
+         patch.object(display, "sh1106") as device:
+        device.side_effect = [NotFound(), "spi device"]
+        assert display._open_device("waveshare") == "spi device"
+        spi.assert_called_once_with(port=0, device=0, gpio_DC=24, gpio_RST=25)
+
+        device.side_effect = [NotFound()]
+        with pytest.raises(NotFound):
+            display._open_device("seengreat")

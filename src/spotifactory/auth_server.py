@@ -68,8 +68,19 @@ def run_pkce_auth(on_session_ready: Optional[Callable[[str], None]] = None) -> b
 _UA = {"User-Agent": "Spotifactory/1.0"}
 
 
-def _post_register(relay_url: str, session_id: str, authorize_url: str) -> None:
-    data = json.dumps({"session_id": session_id, "authorize_url": authorize_url}).encode()
+def _post_register(relay_url: str, session_id: str, authorize_url: str | None,
+                   key: dict | None = None) -> None:
+    """Register a setup session with the relay. `key` asks the setup page to
+    also take the box's Soloist API key: {"secret": ..., "has_key": bool}
+    (see new_key_request). Without an authorize_url, the page only asks for
+    the key."""
+    body: dict = {"session_id": session_id}
+    if authorize_url:
+        body["authorize_url"] = authorize_url
+    if key:
+        body["key_secret"] = key["secret"]
+        body["has_key"] = bool(key.get("has_key"))
+    data = json.dumps(body).encode()
     req = urllib.request.Request(
         f"{relay_url}/register",
         data=data,
@@ -77,6 +88,44 @@ def _post_register(relay_url: str, session_id: str, authorize_url: str) -> None:
         method="POST",
     )
     urllib.request.urlopen(req, timeout=10)
+
+
+def new_key_request(has_key: bool) -> dict:
+    """What _post_register needs for the key step: a secret only this box
+    knows, which the relay wants before it hands the key over."""
+    return {"secret": uuid.uuid4().hex + uuid.uuid4().hex, "has_key": has_key}
+
+
+def poll_for_key(
+    relay_url: str,
+    session_id: str,
+    secret: str,
+    timeout: float = 900.0,
+    terminate: Optional[Callable[[], bool]] = None,
+) -> Optional[dict]:
+    """Poll the relay until the setup page sends the key. Returns {"key": ...}
+    or {"keep": True} (the box already had a key and they kept it), or None
+    on timeout / terminate(). The relay hands it over once and forgets it."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if terminate is not None and terminate():
+            return None
+        try:
+            req = urllib.request.Request(
+                f"{relay_url}/poll-key/{session_id}",
+                headers={**_UA, "X-Key-Secret": secret},
+            )
+            resp = urllib.request.urlopen(req, timeout=5)
+            body = json.loads(resp.read())
+            if body.get("keep") or body.get("key"):
+                return body
+        except urllib.error.HTTPError as e:
+            if e.code not in (404, 410):
+                print(f"[auth] key poll: HTTP {e.code}", flush=True)
+        except (OSError, ValueError) as e:
+            print(f"[auth] key poll failed, retrying: {e}", flush=True)
+        time.sleep(POLL_INTERVAL)
+    return None
 
 
 def _poll_for_code(
@@ -102,6 +151,11 @@ def _poll_for_code(
                 time.sleep(POLL_INTERVAL)
             else:
                 raise
+        except (OSError, ValueError) as e:
+            # A blip (DNS not ready just after joining WiFi, a dropped
+            # connection): keep the login screen up and try again.
+            print(f"[auth] poll failed, retrying: {e}", flush=True)
+            time.sleep(POLL_INTERVAL)
     return None
 
 

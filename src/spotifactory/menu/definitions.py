@@ -11,6 +11,14 @@ class ItemDef:
     submenu: str | None = None  # key in the menus catalog
     action: str | None = None   # "back", "home", "reboot", "shutdown", "confirm", "cancel"
     data: Any = None            # arbitrary payload stored in ctx.data["selected"] on confirm
+    backend: str | tuple[str, ...] | None = None  # only shown with this backend (or these)
+
+    def shown(self) -> bool:
+        if self.backend is None:
+            return True
+        from spotifactory import backend
+        wanted = (self.backend,) if isinstance(self.backend, str) else self.backend
+        return backend.name() in wanted
 
 
 @dataclass

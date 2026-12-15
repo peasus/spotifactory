@@ -11,6 +11,28 @@ USER_ID="$(id -u "$USER")"
 
 echo "==> Spotifactory setup (repo: $REPO_DIR, user: $USER)"
 
+# ------------------------------------------------------------------ Hostname
+# Keep the hostname set in Imager (spotifactory-1, spotifactory-kitchen, ...),
+# so several boxes on one network don't all claim spotifactory.local. Only a
+# Pi still on the stock "raspberrypi" name is renamed to "spotifactory".
+# Done first: if /etc/hosts doesn't list the hostname (fresh Imager installs
+# sometimes don't), every sudo below prints "unable to resolve host", which
+# looks like an error. This first call filters that one warning out.
+BOX_HOST="$(hostname)"
+if [ -z "$BOX_HOST" ] || [ "$BOX_HOST" = "raspberrypi" ]; then
+  BOX_HOST=spotifactory
+fi
+echo "==> Hostname: $BOX_HOST"
+sudo sh -c '
+  BOX_HOST="$1"
+  hostnamectl set-hostname "$BOX_HOST"
+  if grep -q "^127\.0\.1\.1" /etc/hosts; then
+    sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t$BOX_HOST/" /etc/hosts
+  else
+    printf "127.0.1.1\t%s\n" "$BOX_HOST" >> /etc/hosts
+  fi
+' _ "$BOX_HOST" 2> >(grep -v "unable to resolve host" >&2)
+
 # ------------------------------------------------------------------ Packages
 echo "==> Installing system packages..."
 sudo apt-get update -q
@@ -21,7 +43,7 @@ sudo apt-get install -y \
   libusb-1.0-0-dev \
   i2c-tools \
   bluetooth bluez \
-  pipewire wireplumber libspa-0.2-bluetooth pipewire-alsa pipewire-pulse \
+  pipewire wireplumber libspa-0.2-bluetooth pipewire-alsa pipewire-pulse pulseaudio-utils \
   avahi-daemon \
   curl
 
@@ -30,9 +52,7 @@ echo "==> Enabling I2C and SPI..."
 sudo raspi-config nonint do_i2c 0
 sudo raspi-config nonint do_spi 0
 
-echo "==> Setting hostname to 'spotifactory'..."
-sudo hostnamectl set-hostname spotifactory
-# Ensure avahi advertises the new hostname so spotifactory.local resolves
+# Ensure avahi advertises the hostname so <hostname>.local resolves
 sudo systemctl enable avahi-daemon
 sudo systemctl restart avahi-daemon
 
@@ -86,37 +106,11 @@ echo "==> Configuring PipeWire audio for user $USER..."
 # full session (D-Bus, seat) that PipeWire requires on Pi OS Lite.
 sudo raspi-config nonint do_boot_behaviour B2
 
-# ----------------------------------------------------------- Raspotify
-echo "==> Installing Raspotify (Spotify Connect receiver)..."
-curl -sL https://dtcooper.github.io/raspotify/install.sh | sh
-
-# Disable the system service — we run Raspotify as a user service instead so it
-# lives in the same PipeWire session without user-namespace auth complications.
-sudo systemctl disable raspotify
-sudo systemctl stop raspotify || true
-
-# Install as a user service so librespot and PipeWire share the same session.
+# ----------------------------------------------------------- Spotify Soloist
+# The box's Spotify player is Spotify Soloist (src/spotifactory/player_login.py).
+# upgrade.sh below downloads it from Spotify and installs its user service;
+# the box asks for its API key during setup.
 mkdir -p "$HOME/.config/systemd/user/"
-cat > "$HOME/.config/systemd/user/raspotify.service" << 'UNIT'
-[Unit]
-Description=Raspotify (Spotify Connect Client)
-After=pipewire.service pipewire-pulse.service wireplumber.service
-Wants=pipewire.service pipewire-pulse.service
-
-[Service]
-# --system-cache keeps the Zeroconf login across restarts, so "Spotifactory" only
-# has to be picked in the Spotify app once. Audio caching is off to spare the SD card.
-ExecStart=/usr/bin/librespot --backend pulseaudio --name Spotifactory --bitrate 160 --system-cache %h/.cache/librespot --disable-audio-cache
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-UNIT
-
-systemctl --user daemon-reload
-systemctl --user enable raspotify
-systemctl --user start raspotify || true
 
 # ------------------------------------------------------------------------ .env
 # Start from the example, then fill in this owner's values from a provisioning
@@ -148,7 +142,8 @@ echo "  Platform: $PLATFORM"
 .venv/bin/pip install -e ".[$PLATFORM]" -q
 
 # ----------------------------------------------------------------- .env check
-if grep -qE '^SPOTIPY_CLIENT_ID=(your_client_id_here)?$' "$REPO_DIR/.env"; then
+if grep -qE '^SPOTIPY_CLIENT_ID=(your_client_id_here)?$' "$REPO_DIR/.env" \
+   && ! grep -qE '^MUSIC_BACKEND=soloist' "$REPO_DIR/.env"; then
   echo ""
   echo "  *** ACTION REQUIRED ***"
   echo "  No Spotify client ID. Put it in deploy/provision.env (see"
@@ -172,8 +167,8 @@ echo "  1. Set SPOTIPY_CLIENT_ID in .env: nano $REPO_DIR/.env"
 echo "     (Leave SPOTIPY_CLIENT_SECRET unset — the Pi logs in via the relay with PKCE.)"
 echo "  2. Reboot: sudo reboot"
 echo "     On boot the device will guide the recipient through WiFi + Spotify setup."
-echo "  3. Open the Spotify app → Devices → select 'Spotifactory' once to complete"
-echo "     Raspotify Zeroconf auth. After that, RFID tags play directly on the Pi."
+echo "  3. The box then asks for its speaker key (made at developer.spotify.com by"
+echo "     someone with Premium) and for 'Spotifactory' to be picked in the Spotify app once."
 echo "  4. From the main menu → 'Pair Device' to connect a Bluetooth speaker"
 echo "     (put it in pairing mode first), then the Instax printer."
 echo ""

@@ -1,33 +1,26 @@
 """Pi startup entrypoint.
 
 Runs pre-flight checks with OLED feedback before handing off to the main loop:
-  1. Network — if offline, launches Balena WiFi Connect captive portal
-  2. Spotify auth — if no valid token, runs the PKCE relay auth flow
-  3. Main app — starts the regular run_on_pi loop
+  1. Network — if offline, the app opens on WiFi setup (the box's own
+     "Spotifactory" hotspot, see tasks/wifi_setup), where Menu still works
+  2. Main app — starts the regular run_on_pi loop. With no valid Spotify
+     login, it opens on the Connect Spotify QR code; Menu leaves it for the
+     main menu, so the box is usable before (or without) logging in.
 """
 from __future__ import annotations
 
-import socket
-import subprocess
-import sys
 import time
 from pathlib import Path
 
 _BOOT_NETWORK_WAIT_SECS = 30.0  # saved WiFi can take a while to associate after boot
-# Our own setup page (deploy/portal) in place of WiFi Connect's stock one.
-# The app is installed editable from the checkout, so this ships with updates.
-_PORTAL_UI_DIR = Path(__file__).resolve().parents[2] / "deploy" / "portal"
 # 128x64 1-bit logo shown while the box boots, held at least this long.
 _SPLASH_PATH = Path(__file__).resolve().parent / "display" / "splash.png"
 _SPLASH_SECS = 2.0
 
 
 def _has_network(timeout: float = 3.0) -> bool:
-    try:
-        socket.create_connection(("8.8.8.8", 53), timeout=timeout)
-        return True
-    except OSError:
-        return False
+    from spotifactory.wifi import has_internet
+    return has_internet(timeout)
 
 
 def _wait_for_network(timeout: float = _BOOT_NETWORK_WAIT_SECS) -> bool:
@@ -42,12 +35,22 @@ def _wait_for_network(timeout: float = _BOOT_NETWORK_WAIT_SECS) -> bool:
 
 
 def _has_valid_token() -> bool:
+    from spotifactory import backend
+    return backend.has_login()
+
+
+def _player_needs_setup() -> bool:
+    """The box's player (Soloist, player_login.py) has no API key yet, or
+    nobody has picked it in a Spotify app yet."""
     try:
-        from spotifactory.spotify import get_now_playing
-        get_now_playing()
-        return True
-    except Exception:
+        from spotifactory import player_login
+        need = player_login.needs_setup()
+    except Exception as e:
+        print(f"[startup] player check failed: {e}", flush=True)
         return False
+    if need:
+        print(f"[startup] the box's player needs: {need}", flush=True)
+    return need is not None
 
 
 def _show(display, line1: str, line2: str = "") -> None:
@@ -71,27 +74,6 @@ def _show_splash(display) -> None:
         print(f"[startup] splash skipped: {e}", flush=True)
 
 
-def _make_qr(url: str):
-    import qrcode
-    from qrcode.constants import ERROR_CORRECT_L
-    qr = qrcode.QRCode(error_correction=ERROR_CORRECT_L, box_size=2, border=0)
-    qr.add_data(url)
-    qr.make(fit=True)
-    return qr.make_image(fill_color="white", back_color="black").get_image().convert("1")
-
-
-def _show_auth_url(display, url: str) -> None:
-    """Display a QR code + label for the PKCE relay session URL."""
-    qr = _make_qr(url)
-    display.clear()
-    display.draw_image(0, 3, qr)
-    x = qr.width + 4
-    display.draw_text(x, 4, "Scan to")
-    display.draw_text(x, 18, "connect")
-    display.draw_text(x, 32, "Spotify")
-    display.update()
-
-
 def _make_display():
     import os
     platform = os.environ.get("SPOTIFACTORY_PLATFORM", "seengreat")
@@ -102,17 +84,22 @@ def _make_display():
     return DisplayOLED()
 
 
-def _run_platform(display):
+def _run_platform(display, first_task_class=None):
     import os
     platform = os.environ.get("SPOTIFACTORY_PLATFORM", "seengreat")
     if platform == "seengreat":
         from spotifactory.platforms.seengreat import main
     else:
         from spotifactory.platforms.pi import main
-    main(display=display)
+    main(display=display, first_task_class=first_task_class)
 
 
-def _bt_reconnect_loop(mac: str) -> None:
+def _network_speaker_chosen() -> bool:
+    from spotifactory import network_speakers
+    return network_speakers.chosen() is not None
+
+
+def _bt_reconnect_loop() -> None:
     """Background daemon thread: reconnect paired BT speaker whenever it's not connected.
 
     Runs for the lifetime of the app. Checks every 30 s and reconnects if needed,
@@ -121,7 +108,12 @@ def _bt_reconnect_loop(mac: str) -> None:
     Audio is (re)routed whenever the speaker is connected but not yet routed —
     whether we reconnected it or BlueZ auto-reconnected it — and retried on the
     next pass if PipeWire wasn't reachable yet (e.g. early in boot).
+
+    Follows the saved speaker (SPOTIFACTORY_SPEAKER_MAC) on every pass, so a
+    speaker paired, chosen or forgotten in Menu > Bluetooth takes effect
+    without a restart.
     """
+    import os
     from spotifactory.hardware.bluetooth import (
         is_connected,
         move_sink_inputs,
@@ -129,8 +121,14 @@ def _bt_reconnect_loop(mac: str) -> None:
         set_bt_audio_output,
     )
 
-    routed = False
+    routed, last = False, None
     while True:
+        mac = os.environ.get("SPOTIFACTORY_SPEAKER_MAC", "").strip()
+        if mac != last:
+            routed, last = False, mac
+        if not mac:
+            time.sleep(30)
+            continue
         try:
             connected = is_connected(mac)
             if not connected:
@@ -139,6 +137,8 @@ def _bt_reconnect_loop(mac: str) -> None:
                 connected = is_connected(mac)
             if not connected:
                 routed = False
+            elif not routed and _network_speaker_chosen():
+                pass    # a Cast/AirPlay speaker has the audio (network_speakers.py)
             elif not routed:
                 print("[startup] BT speaker connected — redirecting audio", flush=True)
                 routed = set_bt_audio_output(mac)
@@ -161,42 +161,63 @@ def main() -> None:
     online = _wait_for_network()
     time.sleep(max(0.0, splash_until - time.monotonic()))
     if not online:
-        _show(display, "Connect to WiFi:", "Spotifactory")
-        print("[startup] no network — launching WiFi Connect", flush=True)
-        cmd = ["wifi-connect", "--portal-ssid", "Spotifactory"]
-        if (_PORTAL_UI_DIR / "index.html").exists():
-            cmd += ["--ui-directory", str(_PORTAL_UI_DIR)]
-        try:
-            subprocess.run(cmd, check=True)
-        except FileNotFoundError:
-            print("[startup] wifi-connect not found — skipping", flush=True)
-        except subprocess.CalledProcessError as e:
-            print(f"[startup] wifi-connect exited {e.returncode}", flush=True)
+        print("[startup] no network — opening WiFi setup", flush=True)
 
-        if not _has_network():
-            _show(display, "No network", "Restarting...")
-            print("[startup] still no network after WiFi Connect, exiting", flush=True)
-            sys.exit(1)
+    # ---------------------------------------------------------- Login
+    # No working login: the app opens on the Connect Spotify QR code instead of
+    # waiting here, so Menu still works (Reboot, Bluetooth, and later the
+    # choice of music service).
+    # Music Assistant mode never needs a Spotify login.
+    from spotifactory import backend, services
+    services.apply(backend.name())     # Soloist or Squeezelite, as the setting says
+    first_task_class = None
+    if not online:
+        from spotifactory.tasks.wifi_setup import WifiSetupTask
+        first_task_class = WifiSetupTask    # then the Spotify login, if needed
+    elif backend.is_music_assistant():
+        if not backend.has_login():
+            print("[startup] Music Assistant not reachable", flush=True)
+            _show(display, "Music Assistant", "not reachable")
+            time.sleep(2.0)
+    elif backend.is_simple():
+        # Simple mode: no Spotify login, only the box's own player.
+        if _player_needs_setup():
+            from spotifactory.tasks.reauth import PlayerLoginTask
+            first_task_class = PlayerLoginTask
+    elif not _has_valid_token():
+        print("[startup] no valid Spotify token — opening Connect Spotify", flush=True)
+        from spotifactory.tasks.reauth import FirstBootLoginTask
+        first_task_class = FirstBootLoginTask
+    elif _player_needs_setup():
+        from spotifactory.tasks.reauth import PlayerLoginTask
+        first_task_class = PlayerLoginTask
 
-    # ---------------------------------------------------------- Spotify auth
-    if not _has_valid_token():
-        print("[startup] no valid Spotify token — starting PKCE relay auth", flush=True)
-        from spotifactory.auth_server import run_pkce_auth
-        run_pkce_auth(on_session_ready=lambda url: _show_auth_url(display, url))
+    from spotifactory import network_speakers
+    network_speakers.forget_if_disabled()   # Cast/AirPlay off: back to Bluetooth
+    if not backend.is_music_assistant():
+        from spotifactory import skip_guard
+        skip_guard.start()             # pause Soloist if tracks start skipping in a loop
 
     # ---------------------------------------------------------- Bluetooth
     import os as _os
     _mac = _os.environ.get("SPOTIFACTORY_SPEAKER_MAC", "").strip()
+    import threading as _threading
+    _threading.Thread(target=_bt_reconnect_loop, daemon=True).start()
     if _mac:
         _show(display, "Connecting BT...", _mac[-8:])
-        import threading as _threading
-        _threading.Thread(target=_bt_reconnect_loop, args=(_mac,), daemon=True).start()
         time.sleep(1.5)
+
+    # ------------------------------------------- Cast / AirPlay speaker
+    if online and not backend.is_music_assistant() and _network_speaker_chosen():
+        import threading as _threading
+
+        from spotifactory import network_speakers
+        _threading.Thread(target=network_speakers.reselect, daemon=True).start()
 
     # -------------------------------------------------------------- Main app
     _show(display, "Ready!")
     print("[startup] starting main app", flush=True)
-    _run_platform(display)
+    _run_platform(display, first_task_class)
 
 
 if __name__ == "__main__":

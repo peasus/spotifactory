@@ -1,33 +1,81 @@
 # Spotifactory
 
-[spotifactory.com](https://spotifactory.com) · website source in `site/` (see `docs/website.md`)
+[spotifactory.com](https://spotifactory.com) · [setup guide](https://spotifactory.com/setup) · [build guide](https://spotifactory.com/build) · [gallery](https://spotifactory.com/gallery) · website source in `site/` (see `docs/website.md`)
 
 A Raspberry Pi music box that plays albums from instant photos. Print an
 album's cover on an Instax Square printer, stick an NFC tag on the back, and
 from then on standing that photo on Spotifactory plays the album; lifting it
 off pauses.
 
+Setting up a finished box (WiFi, Spotify, printer, speakers, first photo) is
+covered step by step on the [setup guide](https://spotifactory.com/setup),
+which also comes as a one-page sheet to print and put in the box
+(`site/setup-sheet.pdf`). This README is for building and developing one.
+
 ## How it works
 
 - **Raspberry Pi Zero 2 W** with a **SeenGreat 1.3" OLED HAT** ([this one](https://a.co/d/09jW1LQh); SH1106 screen,
   5-way joystick) runs the app (`spotifactory.startup`) as a systemd service.
+  Waveshare's 1.3inch OLED HAT also works: set `SPOTIFACTORY_HAT=waveshare`
+  in `.env` (or `deploy/provision.env`).
 - A **PN532 NFC reader** (USB-C, CH340 serial; [this one](https://a.co/d/0b7JEN1F)) behind the photo reads the
-  tag's `spotify:album:` / `spotify:playlist:` URI and starts playback through
-  the Spotify Web API.
+  tag's album or playlist link and starts playback through the Spotify Web API.
+- New tags hold an `https://open.spotify.com/...` link, so tapping one with a
+  phone opens the album in Spotify too. Older tags with a `spotify:` URI still
+  play on the box, and printing that album again rewrites them in the new form.
+  (Phone tapping hasn't been tried on a real tag yet.)
 - Music plays on whichever speaker you pick in **Choose Speaker** (remembered
-  across restarts), or by default on the Pi itself via **Raspotify**
-  (librespot, shown in the Spotify app as "Spotifactory") and a paired
-  Bluetooth speaker.
+  across restarts). That can be:
+  - the box itself, via **Spotify Soloist** (Spotify's own headless Spotify
+    Connect player, shown in the Spotify app as "Spotifactory") and a paired
+    **Bluetooth** speaker;
+  - anything the Spotify app lists for your account (phones, computers,
+    Spotify Connect speakers);
+  - **Sonos** rooms, played directly on the Sonos with the Spotify account
+    linked in the Sonos app (see `docs/sonos.md`);
+  - **Google Cast** speakers and groups, and **AirPlay 2** speakers, which the
+    box finds on the network itself and streams to through OwnTone (see
+    `docs/cast-airplay.md`). AirPlay speakers have been seen in the list on a
+    real box; playing to a Cast speaker hasn't been confirmed yet.
+
+  Which speakers work, and how well tested each is, is in the setup guide's
+  [supported speakers](https://spotifactory.com/setup#speakers) list.
 - **Print Album / Print Playlist** prints the current artwork on a paired
-  **Instax Square Link** and then writes the tag. Instax Mini Link and Wide
-  Link printers work too: the square art is fitted to their film with white
-  bands instead of being stretched (the stand is sized for Square prints).
-  Set `INSTAX_PRINT_UPSIDE_DOWN=1` in `.env` if your printer prints upside
-  down (reported for the Mini Link 3). **Film Left** asks the printer how many
-  shots are left in the pack (and its battery).
-- First-run setup needs no keyboard: a Spotifactory-branded captive portal
-  (Balena WiFi Connect serving `deploy/portal/`) for WiFi, then a QR code that logs in to Spotify through a small Cloudflare
-  Worker relay (`deploy/relay/`, PKCE — no client secret on the device).
+  **Instax Square Link** and then writes the tag. **Film Left** asks the
+  printer how many shots are left in the pack (and its battery). Instax Mini
+  Link and Wide Link printers work too: the square art is fitted to their film
+  with white bands instead of being stretched (the stand is sized for Square
+  prints). Set `INSTAX_PRINT_UPSIDE_DOWN=1` in `.env` if your printer prints
+  upside down (reported for the Mini Link 3).
+- **Bluetooth** lists paired devices (speaker, printer, which is connected),
+  connects or forgets them, and pairs new ones.
+- First-run setup needs no keyboard:
+  - **WiFi:** with no known network the box opens its own open hotspot,
+    **Spotifactory**, and shows a QR code to join it. Phones then open the setup
+    page by themselves (`deploy/portal/`, served by the app at `10.42.0.1`).
+    Pick your network (WPA2 and WPA3 work), and if it fails the screen and the
+    page say why. Menu still works throughout, and **WiFi Setup** in the menu
+    brings it back later. The app does this itself through NetworkManager
+    (`src/spotifactory/wifi.py`, `tasks/wifi_setup/`); it no longer uses
+    Balena WiFi Connect.
+  - **Spotify:** a QR code logs in to Spotify through a small Cloudflare Worker
+    relay at `auth.spotifactory.com` (`deploy/relay/`, PKCE: no client secret
+    on the device). The old `auth.spotifactory.workers.dev` address stays live
+    for boxes set up with it.
+  - **The box's own player** is [Spotify Soloist](https://github.com/spotify/soloist)
+    (`player_login.py`). It replaced Raspotify in December 2026, when Spotify
+    stopped letting librespot play for accounts that hadn't used it before.
+    Soloist needs an API key, which Spotify issues per household from a
+    Premium account and asks people not to share: after the Spotify login, the
+    same page on the phone asks for one ("Get my speaker key" opens Spotify's
+    key page: log in, Generate, Copy, then paste). Then the box asks for
+    "Spotifactory" to be picked once in the Spotify app's speaker list, the
+    only way Soloist signs in (so the phone must see the box on the WiFi).
+    Spotify doesn't allow passing Soloist builds on, and each one stops
+    working after 90 days, so every box downloads its own from Spotify and the
+    nightly update check fetches new builds (`deploy/soloist-install.sh`).
+
+  The menu button leaves the QR codes for the main menu.
 
 ## Controls
 
@@ -52,7 +100,9 @@ Once, on your computer: copy `deploy/provision.env.example` to
 merges it into each box's `.env`, so nothing needs editing on the Pi.
 
 1. Flash Raspberry Pi OS Lite (64-bit) with hostname `spotifactory`, user
-   `spotifactory`, SSH and WiFi set in Imager.
+   `spotifactory`, SSH and WiFi set in Imager. Setting up more than one box on
+   the same network? Give each its own hostname (`spotifactory-2`, ...) and use
+   that in place of `spotifactory.local` below; setup keeps it.
 2. From your computer, copy your values over:
    ```
    scp deploy/provision.env spotifactory@spotifactory.local:~/spotifactory-provision.env
@@ -63,10 +113,58 @@ merges it into each box's `.env`, so nothing needs editing on the Pi.
    git clone https://github.com/peasus/spotifactory.git ~/spotifactory
    cd ~/spotifactory && bash deploy/setup.sh
    ```
-4. Reboot, scan the QR code to log in, then in the Spotify app pick the
-   **Spotifactory** device once. Use **Pair Device** for the speaker and printer.
+4. Reboot, scan the QR code to log in, paste the speaker key on the same
+   page, then pick "Spotifactory" in the Spotify app. Use **Bluetooth** to pair the
+   speaker and printer, and to see, connect or forget paired devices. The rest
+   is the same as for anyone receiving a box: see the
+   [setup guide](https://spotifactory.com/setup).
 
-Logs: `journalctl -u spotifactory -f`.
+Taking a box somewhere new (a gift, a friend's house)? Run **Check for
+Updates** first while it's still on your WiFi, so it has the current WiFi
+setup. On its new network it opens the **Spotifactory** hotspot by itself.
+
+Logs: `journalctl -u spotifactory -f`. They're kept across reboots
+(`deploy/journald.conf`), so a box that failed elsewhere still has them when
+it comes back.
+
+### Simple mode (no developer app)
+
+`MUSIC_BACKEND=soloist` in `deploy/provision.env` (or **Menu > Music Source >
+Spotify Simple** on the box) runs everything through the box's own Soloist
+player: tags, buttons, the screen, Print Album and Print Playlist. There's no
+Spotify developer app and no Connect Spotify login, so new owners don't count
+toward the app's 5 users. Setup is WiFi, the speaker key, then picking
+Spotifactory once in the Spotify app.
+
+It plays on the box's Bluetooth speaker and on Cast and AirPlay speakers.
+Spotify Connect speakers (Echos, Alexa groups, Sonos through Spotify, TVs)
+need the default mode (`MUSIC_BACKEND=spotify`, **Menu > Music Source >
+Spotify**). During a playlist Soloist doesn't report each track's artist and
+album or the playlist's cover, so the box reads them from Spotify's public
+pages (`spotify_public.py`, no login).
+
+### Music Assistant (advanced)
+
+Not yet tried against a real Music Assistant server. If you run your own
+[Music Assistant](https://music-assistant.io) server,
+**Menu > Music Source > Music Assistant** switches the box over to it. The box
+shows a QR code for a page it serves on your network (port 8080), where you
+enter the server address and a long-lived access token (made under your user profile in Music
+Assistant). After that nothing on the box talks to Spotify:
+
+- Home shows whatever is playing on the chosen Music Assistant player, and
+  Print Album prints that.
+- Choose Speaker lists Music Assistant's players. The box itself runs
+  **Squeezelite** instead of Soloist, so its Bluetooth speaker appears in
+  Music Assistant as **Spotifactory**.
+- Tags hold the album's share links (Spotify, Apple Music, Qobuz, ...), and the
+  server plays the first one it has a provider for. Print Playlist and Connect
+  Spotify are hidden.
+
+**Music Source > Spotify** switches back; **Change MA Server** re-enters the
+address. The settings land in `.env` as `MUSIC_BACKEND`, `MA_URL`, `MA_TOKEN`
+and `MA_SERVER_HOST`. The first-boot Spotify QR code also has Menu, so a new
+box can go straight to Music Assistant without a Spotify login.
 
 ### Updates
 
@@ -152,16 +250,19 @@ and what neither distributor carries. `enclosure/bom_digikey.csv` and
   button heads only: don't use countersunk heads.
 - 4× M2.5×8: USB-C power board to its bracket.
 - 2× M2.5×20 (pan or button head): the reader keepers into their posts.
-  16 or 18 also work, with less thread in the post; not 22 or longer (runs
-  past the pilot hole).
+  That gives about 8 mm of thread in the post; 18 gives about 6, 16 only
+  about 4. Not 22 or longer (runs past the pilot hole). The post has a
+  straight clearance bore up to a flat seat, so the screw meets the pilot
+  square-on rather than on the sloped underside.
 
 The reader's cable (USB-C at the reader, micro-USB at the Pi) can be a regular
 straight cable: a USB-C plug up to 12.5 mm wide and 6.5 mm thick (plug and
 strain relief up to 28 mm long), and any straight micro-USB plug at the Pi.
 
-Before assembly, set the screen HAT to I2C: both switches on its back (SW1,
-SW2) to 0. The app talks to the screen over I2C only (at 400 kHz, which setup
-configures).
+Before assembly, set the SeenGreat HAT to I2C: both switches on its back (SW1,
+SW2) to 0. The app talks to it over I2C (at 400 kHz, which setup configures).
+The Waveshare HAT can stay as it comes (SPI): with `SPOTIFACTORY_HAT=waveshare`
+the app uses I2C if the HAT has been switched to it, and SPI otherwise.
 
 Assembly order, with the body upside down or on its back:
 
@@ -198,13 +299,22 @@ print's top edge (`TOP_BORDER`); if yours differs, change it and re-run.
 | Path | What |
 |---|---|
 | `src/spotifactory/runner.py` | Platform-independent UI loop: input, tasks, rendering |
-| `src/spotifactory/tasks/` | Home screen, printing, speakers, Bluetooth pairing, Spotify login |
+| `src/spotifactory/tasks/` | Home screen, printing, speakers, Bluetooth, WiFi setup, Spotify login, music source |
+| `src/spotifactory/backend/` | The music service the UI talks to (`spotify.py` or `music_assistant.py`, chosen by `MUSIC_BACKEND`); never import either from the UI |
+| `src/spotifactory/services.py` | Swaps the box's receiver: Soloist (Spotify) or Squeezelite (Music Assistant) |
+| `src/spotifactory/wifi.py` | NetworkManager: the setup hotspot, scanning and joining |
+| `src/spotifactory/player_login.py` | The box's player, Spotify Soloist: its API key and sign-in |
+| `src/spotifactory/network_speakers.py` | Cast (`cast_direct.py`) and AirPlay (`owntone.py`) speakers for Choose Speaker; `audio_route.py` points the box's audio at them |
 | `src/spotifactory/hardware/` | NFC reader, Instax printer, Bluetooth, Sonos |
 | `src/spotifactory/platforms/` | SeenGreat HAT, Adafruit OLED and simulator front ends |
-| `deploy/` | Pi setup script, systemd unit, auth relay Worker |
+| `deploy/` | Pi setup and update scripts, systemd units, WiFi setup page (`portal/`), auth relay Worker (`relay/`), OwnTone config |
+| `site/` | spotifactory.com: home, build guide, setup guide and sheet, gallery, why Spotify |
 | `enclosure/` | Case model, checks and parts list |
 | `connect-helper/` | Rust helper that plays Spotify on Sonos speakers (experimental) |
 | `docs/sonos.md` | What does and doesn't work with Sonos speakers |
+| `docs/cast-airplay.md` | How Cast and AirPlay speakers work, limits, debugging |
+| `docs/website.md` | How the website is laid out and hosted |
+| `docs/setup-sheet/` | Source of the printable setup sheet (`node docs/setup-sheet/make-pdf.js`) |
 
 ## License
 
