@@ -30,7 +30,7 @@ import subprocess
 import threading
 import time
 
-from spotifactory import audio_route
+from spotifactory import audio_route, cast_transport
 
 _TOLERANCE = 1                  # percent: changes this small are our own echo
 _MAX_BOOST = 10000              # pactl percent the sink may be turned up to
@@ -153,6 +153,8 @@ class _Follower:
         self._proc: subprocess.Popen | None = None
         self._cc = None
         self._sent: int | None = None          # last volume we set on the speaker
+        self._restart_lock = threading.Lock()
+        self._restart_wanted = self._restarting = False
         self._thread = threading.Thread(target=self._run, daemon=True, name="cast-volume")
 
     def alive(self) -> bool:
@@ -223,6 +225,48 @@ class _Follower:
             _set_soloist_volume(self._sent)
             time.sleep(_SETTLE_SECS)
 
+    # --- Pause and skip (cast_transport.py) ---------------------------------
+
+    def _transport(self, transport, line: str) -> None:
+        event = cast_transport.parse(line)
+        if event is None:
+            return
+        action = transport.feed(event, time.monotonic() * 1000)
+        if action == cast_transport.STOP:
+            try:
+                from spotifactory import cast_direct
+                cast_direct.stop_media(self._speaker().media_controller)
+                print(f"[cast] {self.name}: paused, speaker stopped", flush=True)
+            except Exception as e:
+                print(f"[cast] {self.name}: stop: {e}", flush=True)
+                self._disconnect()
+        elif action == cast_transport.RESTART:
+            self._restart()
+
+    def _restart(self) -> None:
+        """Cast the new audio from the start, in the background. Skips that
+        come while one is under way are folded into it."""
+        with self._restart_lock:
+            self._restart_wanted = True
+            if self._restarting:
+                return
+            self._restarting = True
+
+        def run() -> None:
+            from spotifactory import cast_direct
+            while True:
+                with self._restart_lock:
+                    if not self._restart_wanted or self._stopped.is_set():
+                        self._restarting = False
+                        return
+                    self._restart_wanted = False
+                try:
+                    print(f"[cast] {self.name}: new audio, casting it fresh", flush=True)
+                    cast_direct.play(self.device_id, self.name, fresh=True)
+                except Exception as e:
+                    print(f"[cast] {self.name}: {e}", flush=True)
+        threading.Thread(target=run, daemon=True, name="cast-restart").start()
+
     def _run(self) -> None:
         self._start_in_step()
         level_stream()
@@ -234,9 +278,11 @@ class _Follower:
                 print(f"[cast-volume] soloist trace: {e}", flush=True)
                 self._stopped.wait(_RETRY_SECS)
                 continue
+            transport = cast_transport.Transport()
             for line in self._proc.stdout:
                 if self._stopped.is_set():
                     break
+                self._transport(transport, line)
                 percent = parse_event(line)
                 if percent is None:
                     continue

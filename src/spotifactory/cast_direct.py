@@ -256,12 +256,16 @@ def _resolve(device_id: str, name: str) -> tuple[str, int, str]:
     return host, port, uuid
 
 
-def play(device_id: str, name: str = "") -> None:
+def play(device_id: str, name: str = "", fresh: bool = False) -> None:
     """Have the Cast speaker or group play the box's stream (if it isn't
     already). OwnTone's player starts first, so the stream already carries
     audio when the speaker connects: one that finds it empty gives up and
     goes idle. A speaker that still isn't playing after START_SECS (slow
-    wifi: buffering took ~20 s at a friend's house) is asked once more."""
+    wifi: buffering took ~20 s at a friend's house) is asked once more.
+
+    `fresh`: start over even if it's playing (a skip or a resume: the
+    speaker's buffered audio is old), stopping it first so it goes quiet at
+    once (cast_transport.py)."""
     from spotifactory import owntone
     if not owntone.route_audio():
         raise RuntimeError("couldn't route audio to OwnTone")
@@ -274,9 +278,12 @@ def play(device_id: str, name: str = "") -> None:
     try:
         url = stream_url(host)
         mc = cc.media_controller
+        if fresh:
+            stop_media(mc)
         for attempt in (1, 2):
-            if _playing(mc, url):
+            if not fresh and _playing(mc, url):
                 break
+            fresh = False
             # A head start of the new audio only (not the end of whatever
             # played before), then the speaker gets it all at once.
             cast_buffer.reset()
@@ -293,6 +300,15 @@ def play(device_id: str, name: str = "") -> None:
     finally:
         cc.disconnect(timeout=5)
     owntone.play()
+
+
+def stop_media(mc) -> None:
+    """Silence the speaker now (~0.05 s), without waiting out its buffer."""
+    try:
+        if mc.status and mc.status.player_state in ("PLAYING", "BUFFERING", "PAUSED"):
+            mc.stop()
+    except Exception as e:
+        print(f"[cast] stop: {e}", flush=True)
 
 
 def _playing(mc, url: str) -> bool:
