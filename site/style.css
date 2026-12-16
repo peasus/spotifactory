@@ -277,10 +277,12 @@ section { padding-block: 88px; }
 .side-btns span { display: block; width: clamp(22px, 6vw, 34px); height: clamp(11px, 3vw, 17px); border-radius: 4px; background: #0b0909; }
 .oled-caption { margin-top: 12px; font: 400 .78rem/1.4 var(--f-mono); color: var(--muted); }
 .keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.keys li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 16px; padding-block: 14px; border-bottom: 1px solid var(--ink-3); }
+.keys li { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 16px; padding-block: 14px; border-bottom: 1px solid var(--ink-3); }
 .keys li:first-child { border-top: 1px solid var(--ink-3); }
 .keys b { font: 500 .85rem/1.6 var(--f-mono); color: var(--fg); }
 .keys span { color: var(--muted); }
+.keys .key-icon { width: 32px; height: 16px; vertical-align: -3px; margin-right: 10px; }
+.keys .joy-icon { width: 26px; height: 26px; vertical-align: -7px; margin: 0 13px 0 3px; }
 
 /* ---------- setup ---------- */
 .setup { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 56px; align-items: center; }

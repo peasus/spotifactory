@@ -19,10 +19,11 @@ h1, h2 { font-family: "Bricolage Grotesque", "DM Sans", sans-serif; letter-spaci
 .need span::before { content: "\2713"; color: var(--green-deep); font-weight: 700; margin-right: 5px; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 0.2in; align-items: center; background: var(--paper); border-radius: 10px; padding: 0.08in 0.16in; }
 .face { display: flex; align-items: center; gap: 9px; }
-.joy { width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle, #3a3333 0 50%, var(--ink) 52%); }
+.joy { width: 30px; height: 30px; display: block; }
 .scr { width: 64px; height: 32px; background: #000; border-radius: 3px; }
 .btns { display: grid; gap: 4px; }
-.btns i { display: block; width: 16px; height: 8px; border-radius: 2px; background: var(--ink); }
+.btns svg { display: block; width: 22px; height: 11px; }
+.keys dt svg { width: 15px; height: 8px; vertical-align: -0.5px; margin-right: 4px; }
 .keys dl { display: grid; grid-template-columns: auto 1fr auto auto; gap: 1px 10px; font-size: 8.2pt; }
 .keys dt { font: 500 8pt/1.5 "DM Mono", monospace; color: var(--green-deep); white-space: nowrap; }
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 0.1in 0.16in; flex: 1; }
@@ -55,14 +56,14 @@ code { font: 500 8.6pt "DM Mono", monospace; background: var(--paper); padding: 
 </div>
 
 <section class="keys">
-  <div class="face"><span class="joy"></span><span class="scr"></span><span class="btns"><i></i><i></i><i></i></span></div>
+  <div class="face"><svg class="joy" viewBox="-15 -15 30 30" aria-hidden="true"><circle r="15" fill="#191414"/><circle r="10.5" fill="#3a3333"/><g fill="#fff"><path id="ar" d="M4.2 -2.4 L9 0 L4.2 2.4Z"/><use href="#ar" transform="rotate(90)"/><use href="#ar" transform="rotate(180)"/><use href="#ar" transform="rotate(270)"/></g></svg><span class="scr"></span><span class="btns"><svg viewBox="-11 -5.5 22 11" aria-hidden="true"><rect x="-11" y="-5.5" width="22" height="11" rx="2.5" fill="#191414"/><g fill="#fff"><rect x="-3" y="-0.9" width="6" height="1.8"/><rect x="-0.9" y="-3" width="1.8" height="6"/></g></svg><svg viewBox="-11 -5.5 22 11" aria-hidden="true"><rect x="-11" y="-5.5" width="22" height="11" rx="2.5" fill="#191414"/><g fill="#fff"><rect x="-3" y="-0.9" width="6" height="1.8"/></g></svg><svg viewBox="-11 -5.5 22 11" aria-hidden="true"><rect x="-11" y="-5.5" width="22" height="11" rx="2.5" fill="#191414"/><g fill="#fff"><rect x="-3.6" y="-3.4" width="7.2" height="1.35"/><rect x="-3.6" y="-0.675" width="7.2" height="1.35"/><rect x="-3.6" y="2.05" width="7.2" height="1.35"/></g></svg></span></div>
   <dl>
     <dt>Joystick</dt><dd>Up/down to move, press in to choose, left to go back.</dd>
-    <dt>Top button</dt><dd>Volume up</dd>
+    <dt><svg viewBox="-11 -5.5 22 11" aria-hidden="true"><rect x="-11" y="-5.5" width="22" height="11" rx="2.5" fill="#191414"/><g fill="#fff"><rect x="-3" y="-0.9" width="6" height="1.8"/><rect x="-0.9" y="-3" width="1.8" height="6"/></g></svg>Top button</dt><dd>Volume up</dd>
     <dt>On a QR screen</dt><dd>Push <b>right</b> to see it in words instead.</dd>
-    <dt>Middle button</dt><dd>Volume down</dd>
+    <dt><svg viewBox="-11 -5.5 22 11" aria-hidden="true"><rect x="-11" y="-5.5" width="22" height="11" rx="2.5" fill="#191414"/><g fill="#fff"><rect x="-3" y="-0.9" width="6" height="1.8"/></g></svg>Middle button</dt><dd>Volume down</dd>
     <dt></dt><dd></dd>
-    <dt>Bottom button</dt><dd><b>Menu</b></dd>
+    <dt><svg viewBox="-11 -5.5 22 11" aria-hidden="true"><rect x="-11" y="-5.5" width="22" height="11" rx="2.5" fill="#191414"/><g fill="#fff"><rect x="-3.6" y="-3.4" width="7.2" height="1.35"/><rect x="-3.6" y="-0.675" width="7.2" height="1.35"/><rect x="-3.6" y="2.05" width="7.2" height="1.35"/></g></svg>Bottom button</dt><dd><b>Menu</b></dd>
   </dl>
 </section>
 
