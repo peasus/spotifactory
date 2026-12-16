@@ -93,3 +93,27 @@ def test_paired_devices_reads_bluetoothctl():
         return MagicMock(stdout="\tPaired: yes\n\tConnected: no\n\tUUID: Audio Sink (0000110b-...)\n")
     with patch("subprocess.run", side_effect=run):
         assert bluetooth.paired_devices() == [MOVE]
+
+
+def test_a_saved_printer_that_isnt_paired_is_still_listed_and_can_be_forgotten(env):
+    import os
+
+    from spotifactory.tasks.bluetooth.steps import ActStep, DevicesStep
+    with patch("spotifactory.hardware.bluetooth.paired_devices", return_value=[JBL]):
+        out = DevicesStep().run(_ctx())
+    labels = [i.label for i in out.menu.items]
+    assert labels[:2] == ["JBL Flip *", "Instax printer"]
+    printer = out.menu.items[1].data
+    with patch("spotifactory.hardware.bluetooth.forget") as forget, \
+         patch("spotifactory.tasks.base.time.sleep"):
+        ActStep().run(_ctx(bt_device=printer, selected={"action": "forget_now"}))
+    forget.assert_not_called()                      # nothing to unpair
+    assert os.environ["INSTAX_BT_ADDRESS"] == ""
+
+
+def test_a_paired_printer_isnt_listed_twice(env):
+    from spotifactory.tasks.bluetooth.steps import DevicesStep
+    with patch("spotifactory.hardware.bluetooth.paired_devices", return_value=[INSTAX]):
+        out = DevicesStep().run(_ctx())
+    assert [i.label for i in out.menu.items][0] == "INSTAX-12345678"
+    assert len(out.menu.items) == 4
