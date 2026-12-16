@@ -111,6 +111,7 @@ class SpeakerKeyStep(Step):
     Generate, Copy), then paste. On its own (a box set up before Soloist,
     or one that lost its key) it shows a QR code for a page that only
     asks for the key. A box that already has a key can keep it. Back skips.
+    It always moves on to the next step (picking the box in Spotify).
     """
 
     def __init__(self) -> None:
@@ -133,7 +134,7 @@ class SpeakerKeyStep(Step):
         from spotifactory import player_login
         from spotifactory.auth_server import _post_register, new_key_request, poll_for_key
         if not player_login.installed():
-            return Done()          # not downloaded yet: the updater fetches it
+            return Continue()          # not downloaded yet: the updater fetches it
         session = ctx.data.pop("key_session", None)
         if session:
             relay_url, session_id, secret = session
@@ -150,7 +151,7 @@ class SpeakerKeyStep(Step):
             except OSError as e:
                 print(f"[player] can't reach setup relay {relay_url!r}: {e}", flush=True)
                 self.show_for("Can't reach setup", 3.0)
-                return Done()
+                return Continue()
             self.session_url = f"{relay_url}/{session_id}"
             self.qr_lines = ["Scan to set", "up speaker", ""]
             self.status = "Scan to set up"
@@ -170,7 +171,7 @@ class SpeakerKeyStep(Step):
             self.show_for("Key didn't work", 3.0)
             break
         self.qr_image = None
-        return Done()
+        return Continue()
 
 
 class PickSpeakerStep(Step):

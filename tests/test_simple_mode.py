@@ -208,7 +208,7 @@ def test_mode_setting_picks_the_backend(monkeypatch):
 
 def test_menu_shows_connect_spotify_only_in_full_mode(monkeypatch):
     from spotifactory.menu.catalog import MENUS
-    main = {i.label: i for i in MENUS["main"].items}
+    main = {i.label: i for m in ("main", "settings") for i in MENUS[m].items}
     monkeypatch.setenv("MUSIC_BACKEND", "soloist")
     assert not main["Connect Spotify"].shown() and main["Print Playlist"].shown()
     assert [i.label for i in MENUS["music_source"].items][:2] == ["Spotify", "Music Assistant"]

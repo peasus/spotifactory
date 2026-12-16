@@ -69,11 +69,33 @@ class TestIdleReturnsHome:
         r = _runner(home=_FakeHome)
         r._task.current_step.cancel()          # leave home → menu
         r._task = None
-        r.nav.push(r.menus["confirm_reboot"])
+        r.nav.push(r.menus["settings"])
+        r.nav.push(r.menus["power"])
         r._last_input = time.monotonic() - 61
         r.tick()
         assert isinstance(r._task, _FakeHome)
         assert r.nav.depth == 1
+        r._task.current_step.cancel()
+
+    def test_a_task_from_settings_ends_on_home_and_the_menu_reopens_at_main(self):
+        r = _runner(home=_FakeHome)
+        r._task.current_step.cancel()          # leave home -> menu
+        r._task = None
+        r.nav.push(r.menus["settings"])
+        r._start_task(_BlockingTask)           # say, Write Tag
+        r._resolve(Done())
+        assert isinstance(r._task, _FakeHome)
+        assert r.nav.depth == 1 and r.nav.current.menu.title == "Main Menu"
+        r._task.current_step.cancel()
+
+    def test_menu_button_closes_the_menu_from_any_depth(self):
+        r = _runner(home=_FakeHome)
+        r._task.current_step.cancel()
+        r._task = None
+        r.nav.push(r.menus["settings"])
+        r.nav.push(r.menus["power"])
+        r.handle_menu()
+        assert isinstance(r._task, _FakeHome) and r.nav.depth == 1
         r._task.current_step.cancel()
 
     def test_recent_input_keeps_menu_open(self):
@@ -96,24 +118,30 @@ class TestIdleReturnsHome:
 
 
 class TestRebootShutdownConfirm:
-    @pytest.mark.parametrize("label,title", [("Reboot", "Reboot?"), ("Shutdown", "Shut down?")])
-    def test_needs_confirmation_and_defaults_to_cancel(self, label, title):
-        r = _runner()
+    """Menu > Settings > Power: Cancel (the default), Reboot, Shut down."""
+
+    @staticmethod
+    def _pick(r, label):
         labels = [i.label for i in r.nav.current.items]   # the shown ones
         r.nav.current.selected_index = labels.index(label)
+        r.handle_select()
+
+    def _open_power(self, r):
+        self._pick(r, "Settings")
+        self._pick(r, "Power")
+        assert r.nav.current.menu.title == "Power"
+
+    def test_needs_confirmation_and_defaults_to_cancel(self):
+        r = _runner()
         with patch("spotifactory.runner.subprocess.run") as run:
-            r.handle_select()
-            assert r.nav.current.menu.title == title
+            self._open_power(r)
             r.handle_select()  # default item is Cancel
         run.assert_not_called()
-        assert r.nav.current.menu.title == "Main Menu"
+        assert r.nav.current.menu.title == "Settings"
 
     def _confirm(self, r, label):
-        labels = [i.label for i in r.nav.current.items]   # the shown ones
-        r.nav.current.selected_index = labels.index(label)
-        r.handle_select()                      # into the confirm menu
-        r.nav.current.move_down()              # Cancel -> the action
-        r.handle_select()
+        self._open_power(r)
+        self._pick(r, {"Shutdown": "Shut down"}.get(label, label))
 
     @pytest.mark.parametrize("label,verb", [("Reboot", "reboot"), ("Shutdown", "poweroff")])
     def test_confirmed_runs_systemctl_without_waiting_for_a_password(self, label, verb):
@@ -794,7 +822,7 @@ class TestMenuScrollbar:
 
     def test_short_menu_has_no_bar(self):
         r = _runner()
-        r.nav.push(r.menus["confirm_reboot"])
+        r.nav.push(r.menus["power"])
         r._render_menu()
         r.display.draw_rect.assert_not_called()
 
@@ -816,6 +844,7 @@ class TestUpdates:
             return MagicMock(returncode=0, stderr="")
         with patch("spotifactory.runner.sys.platform", "linux"), \
              patch("spotifactory.runner.subprocess.run", side_effect=updater) as run:
+            r.nav.push(r.menus["settings"])
             labels = [i.label for i in r.nav.current.items]   # the shown ones
             r.nav.current.selected_index = labels.index("Check for Updates")
             r.handle_select()
@@ -1232,11 +1261,11 @@ class TestFilmLeft:
             outcome = step.run(TaskContext())
         return outcome, shown
 
-    def test_is_on_the_main_menu(self):
+    def test_is_in_settings(self):
         from spotifactory.menu.catalog import MENUS
         from spotifactory.tasks.film import FilmCountTask
         assert any(i.label == "Film Left" and i.task is FilmCountTask
-                   for i in MENUS["main"].items)
+                   for i in MENUS["settings"].items)
 
     def test_shows_shots_and_battery(self):
         from spotifactory.hardware.printer import PrinterStatus

@@ -44,7 +44,7 @@
   <div class="wrap">
     <p class="eyebrow">Set up</p>
     <h1 id="page-title">Get your Spotifactory playing.</h1>
-    <p class="lede">About ten minutes with your phone. You join the box to your WiFi, scan one code to make the box's speaker key, pick the box in the Spotify app, then pair the Instax printer and a Bluetooth speaker (or pick a Sonos). <a class="lede-link" href="/setup-sheet.pdf">Print the one-page version.</a></p>
+    <p class="lede">About ten minutes with your phone. You join the box to your WiFi and scan one code to make the box's speaker key. The box then walks you through pairing a Bluetooth speaker and the Instax printer, and you pick the box in the Spotify app. <a class="lede-link" href="/setup-sheet.pdf">Print the one-page version.</a></p>
   </div>
 </section>
 
@@ -55,9 +55,10 @@
       <a href="#buttons">The buttons</a>
       <a href="#wifi">1. Join your WiFi</a>
       <a href="#spotify">2. Make a speaker key</a>
-      <a href="#play">3. Let the box play</a>
+      <a href="#speaker">3. Pair a speaker</a>
       <a href="#printer">4. Pair the printer</a>
-      <a href="#speaker">5. Pair a speaker</a>
+      <a href="#play">5. Let the box play</a>
+      <a href="#menu">The menu</a>
       <a href="#speakers">Supported speakers</a>
       <a href="#first-photo">Your first photo</a>
       <a href="#help">If something goes wrong</a>
@@ -113,48 +114,62 @@
         <p>No camera handy? Push right to see a short web address you can type on any phone or computer instead.</p>
       </section>
 
-      <section id="play" aria-labelledby="h-play">
-        <h2 id="h-play">3. Let the box play</h2>
+      <section id="speaker" aria-labelledby="h-speaker">
+        <h2 id="h-speaker">3. Pair a Bluetooth speaker</h2>
+        <div class="screens">
+          <figure><img src="/img/setup-pair-speaker.png" alt="Screen: Pair Speaker. Hold speaker's BT button till it blinks. Find my speaker, Skip" width="512" height="256"><figcaption>The box asks for it</figcaption></figure>
+          <figure><img src="/img/setup-speaker-list.png" alt="Screen: Pick your speaker, with JBL Flip 5 highlighted" width="512" height="256"><figcaption>Pick your speaker</figcaption></figure>
+        </div>
         <ol class="steps-n">
-          <li><div><p>Open the <strong>Spotify</strong> app on a phone on the same WiFi, tap the <strong>speaker icon</strong>, and pick <strong>Spotifactory</strong>.</p></div></li>
-          <li><div><p>The box says <strong>Box can play now!</strong> and goes to its home screen.</p></div></li>
+          <li><div><p>After the speaker key, the box shows <strong>Pair Speaker</strong>. Put the speaker in pairing mode: on most speakers you hold the Bluetooth button until the light blinks.</p></div></li>
+          <li><div><p>Choose <strong>Find my speaker</strong>. The box looks for about 10 seconds and lists only speakers and headphones.</p></div></li>
+          <li><div><p>Choose your speaker. The box says <strong>Paired!</strong> and the speaker's name, and music plays through it from then on.</p></div></li>
         </ol>
-        <p>Closed the page by mistake? <strong>Menu &rsaquo; Set Up Speaker</strong> starts it again.</p>
+        <p>Not in the list? Choose <strong>Search again</strong> with the light still blinking. If the box didn't recognise it as a speaker, <strong>Not listed? All</strong> shows everything it found.</p>
+        <p>Using a Sonos or another speaker on your WiFi instead? Choose <strong>Skip</strong> and pick it later from <strong>Menu &rsaquo; Choose Speaker</strong>. See <a href="#speakers">supported speakers</a> below.</p>
+        <p>Whenever you turn the speaker on, the box reconnects to it by itself within about half a minute. To pair another one later, choose <strong>Menu &rsaquo; Pair Speaker</strong>.</p>
       </section>
 
       <section id="printer" aria-labelledby="h-printer">
         <h2 id="h-printer">4. Pair the printer</h2>
         <div class="screens">
-          <figure><img src="/img/setup-bt-pair-new.png" alt="Screen: Bluetooth menu with + Pair new device highlighted" width="512" height="256"><figcaption>Menu &rsaquo; Bluetooth</figcaption></figure>
-          <figure><img src="/img/setup-bt-instax.png" alt="Screen: Pair Device list with INSTAX-12345678 highlighted" width="512" height="256"><figcaption>Pick the INSTAX printer</figcaption></figure>
+          <figure><img src="/img/setup-pair-printer.png" alt="Screen: Pair Printer. Turn on your Instax, close the Instax app. Find my printer, Skip" width="512" height="256"><figcaption>Next, the printer</figcaption></figure>
+          <figure><img src="/img/setup-printer-ready.png" alt="Screen: Printer ready!" width="512" height="256"><figcaption>Found and paired by itself</figcaption></figure>
         </div>
         <ol class="steps-n">
           <li><div><p>Turn the Instax printer on. If the Instax app on your phone is open, close it so the phone lets go of the printer.</p></div></li>
-          <li><div><p>Press the <strong>Menu</strong> button, choose <strong>Bluetooth</strong>, then <strong>+ Pair new device</strong>.</p></div></li>
-          <li><div><p>The box looks for devices for about 10 seconds. Choose the one called <strong>INSTAX-</strong> followed by numbers.</p></div></li>
+          <li><div><p>Choose <strong>Find my printer</strong>. There's no list: the box finds the printer by itself and pairs it.</p></div></li>
           <li><div><p>The box says <strong>Printer ready!</strong></p></div></li>
         </ol>
-        <p>To check, choose <strong>Film Left</strong> from the menu. It shows how many shots are left and the printer's battery.</p>
+        <p>To pair it later, or a new printer, choose <strong>Menu &rsaquo; Pair Printer</strong>. To check the film, choose <strong>Menu &rsaquo; Settings &rsaquo; Film Left</strong>. It shows how many shots are left and the printer's battery.</p>
       </section>
 
-      <section id="speaker" aria-labelledby="h-speaker">
-        <h2 id="h-speaker">5. Pair a Bluetooth speaker</h2>
-        <div class="screens">
-          <figure><img src="/img/setup-bt-speaker.png" alt="Screen: Pair Device list with a speaker highlighted" width="512" height="256"><figcaption>Pick your speaker</figcaption></figure>
-          <figure><img src="/img/setup-speaker-paired.png" alt="Screen: Paired! and the speaker's name" width="512" height="256"><figcaption>Music moves to it</figcaption></figure>
-        </div>
+      <section id="play" aria-labelledby="h-play">
+        <h2 id="h-play">5. Let the box play</h2>
         <ol class="steps-n">
-          <li><div><p>Put the speaker in pairing mode. On most speakers you hold the Bluetooth button until the light flashes.</p></div></li>
-          <li><div><p>Press <strong>Menu</strong>, choose <strong>Bluetooth</strong>, then <strong>+ Pair new device</strong>.</p></div></li>
-          <li><div><p>Choose your speaker from the list. The box says <strong>Paired!</strong> and the speaker's name, and music plays through it from then on.</p></div></li>
+          <li><div><p>Open the <strong>Spotify</strong> app on a phone on the same WiFi, tap the <strong>speaker icon</strong>, and pick <strong>Spotifactory</strong>.</p></div></li>
+          <li><div><p>The box says <strong>Box can play now!</strong> and goes to its home screen. The music comes out of the speaker you paired.</p></div></li>
         </ol>
-        <p>Whenever you turn the speaker on, the box reconnects to it by itself within about half a minute. To switch to another paired speaker, go to <strong>Menu &rsaquo; Bluetooth</strong>, choose it, then <strong>Use as speaker</strong>.</p>
-        <p>Speakers on your WiFi don't need pairing. See <a href="#speakers">supported speakers</a> below.</p>
+        <p>Closed the page by mistake? <strong>Menu &rsaquo; Settings &rsaquo; Set Up Speaker</strong> starts it again.</p>
+      </section>
+
+      <section id="menu" aria-labelledby="h-menu">
+        <h2 id="h-menu">The menu</h2>
+        <div class="screens">
+          <figure><img src="/img/setup-menu.png" alt="Screen: Main Menu with Print Album, Print Playlist, Choose Speaker, Pair Speaker" width="512" height="256"><figcaption>Press Menu</figcaption></figure>
+        </div>
+        <p>The <strong>Menu</strong> button opens it, and pressing Menu again (or pushing the joystick left) goes back to the home screen. Albums only play from the home screen, so close the menu before you stand a photo on the box.</p>
+        <ul>
+          <li><strong>Print Album</strong> and <strong>Print Playlist</strong> print what's playing.</li>
+          <li><strong>Choose Speaker</strong> switches between your paired speaker and speakers on your WiFi.</li>
+          <li><strong>Pair Speaker</strong> and <strong>Pair Printer</strong> add a new one.</li>
+          <li><strong>Settings</strong> has the rest: Film Left, WiFi Setup, Set Up Speaker, Bluetooth Devices (see and forget paired devices), Check for Updates, Write Tag and Power (reboot or shut down).</li>
+        </ul>
       </section>
 
       <section id="speakers" aria-labelledby="h-speakers">
         <h2 id="h-speakers">Supported speakers</h2>
-        <p>Bluetooth is the easy way: pair once (step 5) and you're done. If your speakers are on your WiFi instead, pick them from <strong>Menu &rsaquo; Choose Speaker</strong>, no pairing needed.</p>
+        <p>Bluetooth is the easy way: pair once (step 3) and you're done. If your speakers are on your WiFi instead, pick them from <strong>Menu &rsaquo; Choose Speaker</strong>, no pairing needed.</p>
         <ul class="speaker-grid">
           <li><h3>Bluetooth speakers</h3><p>Paired with the box. Reconnects by itself when the speaker turns on.</p><span class="pill yes">Tested</span></li>
           <li><h3>Spotify Connect</h3><p>Any speaker, TV or soundbar that shows up as a device in the Spotify app.</p><span class="pill yes">Tested</span></li>
@@ -180,13 +195,14 @@
         <h2 id="h-help">If something goes wrong</h2>
         <ul>
           <li><strong>The setup page didn't open.</strong> Stay on the Spotifactory WiFi and go to <code>10.42.0.1</code> in your browser.</li>
-          <li><strong>New WiFi, or you moved house.</strong> When the box can't find its saved WiFi it opens WiFi setup by itself. You can also start it any time from <strong>Menu &rsaquo; WiFi Setup</strong>.</li>
-          <li><strong>The box says "Can't reach setup".</strong> Check the WiFi is working, then choose <strong>Menu &rsaquo; Set Up Speaker</strong> to try again.</li>
-          <li><strong>Spotifactory isn't in the Spotify app's speaker list.</strong> Your phone has to be on the same WiFi as the box. Check that the box said <strong>Speaker key saved</strong>; if not, choose <strong>Menu &rsaquo; Set Up Speaker</strong> and do steps 2 and 3 again. Some mesh WiFi systems keep devices from finding each other: try with your phone close to the box, or on the same router.</li>
+          <li><strong>New WiFi, or you moved house.</strong> When the box can't find its saved WiFi it opens WiFi setup by itself. You can also start it any time from <strong>Menu &rsaquo; Settings &rsaquo; WiFi Setup</strong>.</li>
+          <li><strong>The box says "Can't reach setup".</strong> Check the WiFi is working, then choose <strong>Menu &rsaquo; Settings &rsaquo; Set Up Speaker</strong> to try again.</li>
+          <li><strong>Spotifactory isn't in the Spotify app's speaker list.</strong> Your phone has to be on the same WiFi as the box. Check that the box said <strong>Speaker key saved</strong>; if not, choose <strong>Menu &rsaquo; Settings &rsaquo; Set Up Speaker</strong> and do steps 2 and 5 again. Some mesh WiFi systems keep devices from finding each other: try with your phone close to the box, or on the same router.</li>
           <li><strong>The box says "Key didn't work".</strong> Copy the whole key (it starts with <code>spak_</code>) and paste it again. The key has to come from a Premium account.</li>
-          <li><strong>The printer isn't in the list.</strong> It turns itself off after a while. Press its power button and choose <strong>+ Pair new device</strong> again.</li>
+          <li><strong>The box says "No printer found".</strong> The printer turns itself off after a while. Press its power button, close the Instax app, and choose <strong>Find my printer</strong> again (or <strong>Menu &rsaquo; Pair Printer</strong>).</li>
+          <li><strong>Your speaker isn't in the list.</strong> Hold its Bluetooth button until the light blinks, then <strong>Search again</strong>. A speaker that's already connected to a phone may not show up: turn Bluetooth off on the phone first.</li>
           <li><strong>"Printer Off?" when printing.</strong> Turn the printer on and choose <strong>Retry</strong>.</li>
-          <li><strong>Updates</strong> install by themselves overnight. To get them now, choose <strong>Menu &rsaquo; Check for Updates</strong>.</li>
+          <li><strong>Updates</strong> install by themselves overnight. To get them now, choose <strong>Menu &rsaquo; Settings &rsaquo; Check for Updates</strong>.</li>
         </ul>
       </section>
 
@@ -194,7 +210,7 @@
         <h2 id="h-gift">Giving one as a gift</h2>
         <p>If you built the box and are giving it away, do these before it leaves your house:</p>
         <ol class="steps-n">
-          <li><div><p>Choose <strong>Menu &rsaquo; Check for Updates</strong>, so it starts out on the newest version.</p></div></li>
+          <li><div><p>Choose <strong>Menu &rsaquo; Settings &rsaquo; Check for Updates</strong>, so it starts out on the newest version.</p></div></li>
           <li><div><p>Leave the speaker key to them. Spotify asks every home to make its own (step 2 of setup, with their Premium login), so your key can't go with the box. The box asks for it when they set it up.</p></div></li>
           <li><div><p>Print the <a href="/setup-sheet.pdf">one-page setup sheet</a> and put it in the box.</p></div></li>
         </ol>

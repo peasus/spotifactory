@@ -25,13 +25,14 @@ def _ctx(**data):
     return TaskContext(dry_run=False, data=dict(data))
 
 
-def test_lists_paired_devices_then_pair_new(env):
+def test_lists_paired_devices_then_pair_speaker_and_printer(env):
     from spotifactory.tasks.bluetooth.steps import DevicesStep
     with patch("spotifactory.hardware.bluetooth.paired_devices", return_value=[MOVE, JBL, INSTAX]):
         out = DevicesStep().run(_ctx())
     labels = [i.label for i in out.menu.items]
-    assert labels == ["Sonos Move (SONO…", "JBL Flip *", "INSTAX-12345678", "+ Pair new device", "Back"]
-    assert out.menu.title == "Bluetooth" and out.menu.subtitle == "* = connected"
+    assert labels == ["Sonos Move (SONO…", "JBL Flip *", "INSTAX-12345678",
+                      "+ Pair Speaker", "+ Pair Printer", "Back"]
+    assert out.menu.title == "Bluetooth Devices" and out.menu.subtitle == "* = connected"
 
 
 def test_device_menu_offers_what_fits(env):
@@ -45,10 +46,15 @@ def test_device_menu_offers_what_fits(env):
     assert [i.label for i in _device_actions_menu(INSTAX).items] == ["Forget", "Back"]
 
 
-def test_pair_new_goes_to_the_scan(env):
+def test_pair_items_go_to_the_pairing_steps_and_back_to_the_list(env):
     from spotifactory.tasks.base import Continue
-    from spotifactory.tasks.bluetooth.steps import _PAIR_NEW, ChosenStep
-    assert ChosenStep().run(_ctx(selected=_PAIR_NEW)) == Continue("scan")
+    from spotifactory.tasks.bluetooth import BluetoothTask
+    from spotifactory.tasks.bluetooth.steps import PAIR_PRINTER, PAIR_SPEAKER, ChosenStep
+    assert ChosenStep().run(_ctx(selected=PAIR_SPEAKER)) == Continue("pair_speaker")
+    assert ChosenStep().run(_ctx(selected=PAIR_PRINTER)) == Continue("pair_printer")
+    steps = dict(BluetoothTask.steps)
+    for done in ("speaker_done", "printer_done"):
+        assert steps[done]().run(_ctx()) == Continue("devices")
 
 
 def test_use_as_speaker_saves_and_routes(env):

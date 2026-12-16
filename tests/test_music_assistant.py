@@ -312,7 +312,7 @@ class TestMenus:
     def _labels(self):
         from spotifactory.menu.catalog import MENUS
         from spotifactory.menu.navigation import NavState
-        return [i.label for i in NavState(MENUS["main"]).items]
+        return [i.label for m in ("main", "settings") for i in NavState(MENUS[m]).items]
 
     def test_spotify_only_items_hide_in_ma_mode(self, monkeypatch):
         assert "Print Playlist" not in self._labels() and "Connect Spotify" not in self._labels()

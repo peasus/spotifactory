@@ -59,7 +59,10 @@ def test_catalog_structure():
     from spotifactory.menu.catalog import MENUS
     assert "main" in MENUS
     assert any(item.task is not None for item in MENUS["main"].items)
-    assert any(item.action == "home" for item in MENUS["main"].items)
+    assert any(item.submenu == "settings" for item in MENUS["main"].items)
+    for menu in MENUS.values():                # every submenu exists
+        for item in menu.items:
+            assert item.submenu is None or item.submenu in MENUS
 
 
 # ---------------------------------------------------------------------------

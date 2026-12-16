@@ -31,7 +31,7 @@ _SCROLL_X = 125           # scrollbar occupies x 125-127 on the 128 px display
 # takes about a minute before the boot logo shows, so say so: a blank screen
 # for that long looks like the box turned off.
 _POWER = {"reboot": ("reboot", "Rebooting...", "Back in ~1 minute"),
-          "shutdown": ("poweroff", "Shutting down...", "")}
+          "shutdown": ("poweroff", "Shutting down...", "Unplug to restart")}
 
 # The auto-updater (deploy/update.sh) and the app talk through files here: the
 # app's heartbeat (is it up, and is someone using it), a request for an
@@ -740,6 +740,8 @@ class Runner:
         """After a task ends, go back to the home screen — unless we're already
         in HomeTask (Up-key cancel path), in which case surface the menu."""
         if self._home_task_class is not None and not isinstance(self._task, self._home_task_class):
+            while self.nav.pop():          # the menu opens on Main Menu next time,
+                pass                       # not the Settings page a task came from
             self._start_task(self._home_task_class)
         else:
             self._task = None
@@ -961,11 +963,12 @@ class Runner:
         state = self.nav.current
         self.display.clear()
         self.display.draw_text(2, 0, state.menu.title)
+        y = 14
         if state.menu.subtitle:
-            self.display.draw_text(2, 11, state.menu.subtitle)
-            y = 24
-        else:
-            y = 14
+            # One or two lines ("\n"): an instruction above the choices.
+            for i, line in enumerate(state.menu.subtitle.split("\n")[:2]):
+                self.display.draw_text(2, 11 + i * 11, line)
+                y = 24 + i * 11
         list_top = y
         for idx, item in state.visible_items:
             self.display.draw_text(

@@ -220,9 +220,9 @@ def test_the_connect_sign_in_runs_on_a_simple_box(env):
     assert ConnectQRStep.skip_in_simple is False
 
 
-def test_speaker_types_is_in_the_main_menu_except_with_music_assistant(env):
+def test_speaker_types_is_in_settings_except_with_music_assistant(env):
     from spotifactory.menu.catalog import MENUS
-    item = next(i for i in MENUS["main"].items if i.label == "Speaker Types")
+    item = next(i for i in MENUS["settings"].items if i.label == "Speaker Types")
     assert item.shown()
     env.setenv("MUSIC_BACKEND", "music_assistant")
     assert not item.shown()
