@@ -192,7 +192,7 @@ def test_cast_play_routes_audio_and_starts_owntone(env):
 
     assert pactl.default == owntone.SINK and pactl.moved == [owntone.SINK]
     assert ("PUT", "/api/outputs/set", {"outputs": []}) in calls    # OwnTone's speakers stay off
-    url = cc.media_controller.play_media.call_args[0][0]
+    url = cc.media_controller.play_media.call_args[0][0].split("?")[0]
     assert url == "http://192.168.86.229:3690/stream.wav"
     assert calls[-1] == ("PUT", "/api/player/play", None)
     # OwnTone plays before the speaker is told to fetch the stream, so it isn't empty.

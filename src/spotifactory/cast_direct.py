@@ -290,7 +290,8 @@ def play(device_id: str, name: str = "", fresh: bool = False) -> None:
                 print("[cast] the box's audio is slow to arrive; casting anyway", flush=True)
             print(f"[cast] {name or host}: playing {url}"
                   + (" (again)" if attempt > 1 else ""), flush=True)
-            mc.play_media(url, cast_buffer.CONTENT_TYPE, stream_type="LIVE",
+            # A new address each time, so the speaker loads it anew.
+            mc.play_media(f"{url}?t={int(time.time() * 1000)}", cast_buffer.CONTENT_TYPE, stream_type="LIVE",
                            title="Spotifactory")
             mc.block_until_active(timeout=10)
             if _wait_until_playing(mc, url, START_SECS):
@@ -311,9 +312,13 @@ def stop_media(mc) -> None:
         print(f"[cast] stop: {e}", flush=True)
 
 
+def _same_stream(content_id, url: str) -> bool:
+    return str(content_id or "").split("?")[0] == url
+
+
 def _playing(mc, url: str) -> bool:
     status = mc.status
-    return bool(status and status.content_id == url
+    return bool(status and _same_stream(status.content_id, url)
                 and status.player_state in ("PLAYING", "BUFFERING"))
 
 
@@ -323,7 +328,7 @@ def _wait_until_playing(mc, url: str, secs: float) -> bool:
     deadline = time.monotonic() + secs
     while True:
         status = mc.status
-        if status and status.content_id == url and status.player_state == "PLAYING":
+        if status and _same_stream(status.content_id, url) and status.player_state == "PLAYING":
             return True
         if time.monotonic() >= deadline:
             return False

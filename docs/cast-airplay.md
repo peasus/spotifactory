@@ -82,15 +82,15 @@ speakers to use, for people setting up a box, is on the
 ## Cast head start (`cast_buffer.py`)
 
 Casting OwnTone's live `/stream.mp3`, a Chromecast Audio on a friend's mesh
-wifi buffered ~20 s before making a sound. Handing it audio up front fixes
-that, but with MP3 it wanted ~8 s: with less it played the head start, then
-stalled 3-18 s mid-song. With uncompressed PCM a 3 s head start was enough.
-So for Cast the box records the `spotifactory_network` sink's monitor
-(`parec`), keeps the last 3 s, and serves an endless WAV on port 3690
-(~1.4 Mbit/s). Casting waits for 3 s of the *new* audio, then the speaker
-gets it at once. Measured 2026-12-15 on that speaker: 8 of 9 starts and
-skips played straight through, a skip reached the new song in ~3.5 s, no
-gaps once playing.
+wifi buffered ~20 s before making a sound: it won't play smoothly until it
+holds ~8.6 s of audio. Given less up front (2-4 s, MP3 or WAV) it played that,
+then stalled until it had ~8.6 s (a 4-18 s gap a moment into the song, on
+about 1 start in 5 with WAV, every time with MP3). The box can only make
+audio in real time, so it waits for 9 s of the *new* audio and hands it over
+at once: the box records the `spotifactory_network` sink's monitor (`parec`)
+and serves it as an endless WAV on port 3690 (~1.4 Mbit/s). Measured
+2026-12-15 on that speaker: 15 of 15 starts and skips without a stall (one
+0.4 s blip), sound 0.4 s after the cast, a skip reaches the new song in ~9.5 s.
 
 **Pause and skip** (`cast_transport.py`): Soloist reports them within
 ~0.1-0.3 s (`soloist ctl trace`). Pause stops the speaker (silent in ~0.05 s);
@@ -102,8 +102,8 @@ wifi outage longer than that skips (steady loss and jitter don't).
 
 ## Limits
 
-- Cast starts about 3.5 seconds after a tag or skip (see the head start above);
-  AirPlay about 2 seconds.
+- Cast starts about 9.5 seconds after a tag or skip (see the head start above;
+  pause is instant); AirPlay about 2 seconds.
 - The Spotify app shows "Playing on Spotifactory", not the speaker's name.
 - One speaker (or one Cast group) at a time.
 - AirPlay speakers that want a PIN or password (Apple TV, HomePods with access

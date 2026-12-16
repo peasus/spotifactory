@@ -1,13 +1,13 @@
 """A head start for Cast speakers: the box's audio as an endless WAV
-stream, served with the last few seconds already in hand.
+stream, handed over with 9 s already in hand.
 
-Casting OwnTone's live MP3 stream, a Chromecast Audio at a friend's house
-sat buffering for ~20 s before making a sound (2026-12-15). Handing it the
-audio up front helps, but with MP3 it wanted ~8 s: with less it played the
-head start, then stalled 3-18 s to fill its own buffer. With uncompressed
-PCM (WAV) a 3 s head start was enough: 8 of 9 starts and skips played
-straight through, a skip reached the new song in ~3.5 s, and nothing
-stalled once playing. WAV takes ~1.4 Mbit/s of wifi instead of 0.19.
+A Chromecast Audio at a friend's house won't play smoothly until it holds
+~8.6 s of audio (2026-12-15). Casting OwnTone's live MP3 stream it sat
+buffering ~20 s first; given less up front (2-4 s) it played that, then
+stalled until it had ~8.6 s. The box only makes audio in real time, so it
+waits for HEAD_START_SECS of new audio and sends it at once: 15 of 15 starts
+and skips then played without a stall, ~9.5 s from a skip to the new song.
+WAV (~1.4 Mbit/s) rather than MP3: with MP3 the speaker stalled more.
 
     Soloist -> PipeWire sink "spotifactory_network" -> its monitor
         -> parec -> this (keeps HEAD_START_SECS)
@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = 3690
 PATH = "/stream.wav"
 CONTENT_TYPE = "audio/wav"
-HEAD_START_SECS = 3.0
+HEAD_START_SECS = 9.0
 RATE, CHANNELS, SAMPLE_BYTES = 44100, 2, 2
 FRAME = CHANNELS * SAMPLE_BYTES                 # bytes per sample frame
 BYTES_PER_SEC = RATE * FRAME
@@ -37,7 +37,8 @@ _CHUNK = 4096
 
 def wav_header() -> bytes:
     """A WAV header for a stream with no end (sizes at their maximum)."""
-    endless = 0xFFFFFFFF
+    endless = 0x7FFFFFF0             # what the tested stream used; some players
+                                     # reject a size with the top bit set
     return (b"RIFF" + struct.pack("<I", endless) + b"WAVE"
             + b"fmt " + struct.pack("<IHHIIHH", 16, 1, CHANNELS, RATE,
                                     BYTES_PER_SEC, FRAME, SAMPLE_BYTES * 8)
