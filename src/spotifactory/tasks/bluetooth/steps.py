@@ -77,6 +77,17 @@ def _confirm_forget_menu(device: dict):
     ], visible_rows=2, subtitle="Pair again to use it")
 
 
+def with_saved_printer(devices: list[dict]) -> list[dict]:
+    """The paired list, plus the saved printer if it isn't in it. Printing
+    opens its own connection to INSTAX_BT_ADDRESS and doesn't need a lasting
+    Bluetooth pairing, so a printer that prints fine is often not "paired"."""
+    saved = _saved(PRINTER_KEY)
+    if not saved or any(d["mac"].upper() == saved for d in devices):
+        return devices
+    return [*devices, {"mac": saved, "name": "Instax printer", "connected": False,
+                       "audio": False, "saved_only": True}]
+
+
 class DevicesStep(Step):
     """Paired devices and their state, then "+ Pair Speaker" and "+ Pair Printer"."""
 
@@ -88,6 +99,7 @@ class DevicesStep(Step):
         except Exception as e:
             print(f"[bluetooth] paired list: {e}", flush=True)
             devices = []
+        devices = with_saved_printer(devices)
         ctx.data["bt_paired"] = devices
         return PushMenu(menu=_devices_menu(devices),
                         on_confirm=Continue("chosen"), on_cancel=Cancel())
@@ -139,7 +151,7 @@ class ActStep(Step):
             bt.disconnect(mac)
         elif action == "forget_now":
             self.status = f"Forgetting {name}..."
-            if not bt.forget(mac):
+            if not device.get("saved_only") and not bt.forget(mac):
                 self.show_for("Couldn't forget it", 2.0)
                 return Continue("devices")
             for key in (SPEAKER_KEY, PRINTER_KEY):
