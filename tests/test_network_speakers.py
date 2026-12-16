@@ -34,6 +34,17 @@ def env(monkeypatch, tmp_path):
     return monkeypatch
 
 
+@pytest.fixture(autouse=True)
+def no_cast_buffer(monkeypatch):
+    """The head-start buffer's server and its wait stay out of these tests."""
+    from spotifactory import cast_buffer
+    calls = []
+    monkeypatch.setattr(cast_buffer, "start", lambda: calls.append("start"))
+    monkeypatch.setattr(cast_buffer, "reset", lambda: calls.append("reset"))
+    monkeypatch.setattr(cast_buffer, "wait_ready", lambda timeout=0: calls.append("ready") or True)
+    return calls
+
+
 def _api(outputs=OUTPUTS):
     calls = []
 
@@ -181,8 +192,8 @@ def test_cast_play_routes_audio_and_starts_owntone(env):
 
     assert pactl.default == owntone.SINK and pactl.moved == [owntone.SINK]
     assert ("PUT", "/api/outputs/set", {"outputs": []}) in calls    # OwnTone's speakers stay off
-    url = cc.media_controller.play_media.call_args[0][0]
-    assert url == "http://192.168.86.229:3689/stream.mp3"
+    url = cc.media_controller.play_media.call_args[0][0].split("?")[0]
+    assert url == "http://192.168.86.229:3690/stream.wav"
     assert calls[-1] == ("PUT", "/api/player/play", None)
     # OwnTone plays before the speaker is told to fetch the stream, so it isn't empty.
     first_play = calls.index(("PUT", "/api/player/play", None))
@@ -221,7 +232,7 @@ def test_cast_play_leaves_a_speaker_already_playing_the_stream(env):
     from spotifactory import cast_direct
     request, _ = _api()
     cc = MagicMock()
-    cc.media_controller.status.content_id = "http://192.168.86.229:3689/stream.mp3"
+    cc.media_controller.status.content_id = "http://192.168.86.229:3690/stream.wav"
     cc.media_controller.status.player_state = "PLAYING"
     a, b, c, d = _cast_env(cc, request)
     with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
@@ -344,3 +355,128 @@ def test_nothing_to_forget_when_they_are_on(env):
     with patch.object(network_speakers, "release") as release:
         network_speakers.forget_if_disabled()
     release.assert_not_called()
+
+
+def _player(state):
+    calls = []
+
+    def request(method, path, body=None):
+        calls.append((method, path))
+        return {"state": state} if path == "/api/player" else None
+    return request, calls
+
+
+def test_play_after_a_pause_restarts_owntone():
+    """Paused on purpose, OwnTone answers "play" but stays paused on its old
+    pipe item; stopping first starts a fresh one."""
+    from spotifactory import owntone
+    request, calls = _player("pause")
+    with patch.object(owntone, "_request", request):
+        owntone.play()
+    assert calls[1:] == [("PUT", "/api/player/stop"), ("PUT", "/api/player/play")]
+
+
+@pytest.mark.parametrize("state", ["stop", "play"])
+def test_play_from_stopped_or_playing_just_plays(state):
+    from spotifactory import owntone
+    request, calls = _player(state)
+    with patch.object(owntone, "_request", request):
+        owntone.play()
+    assert calls[1:] == [("PUT", "/api/player/play")]
+
+
+def test_cast_waits_for_a_head_start_of_new_audio(env, no_cast_buffer):
+    from spotifactory import cast_direct
+    request, _ = _api()
+    cc = MagicMock()
+    cc.media_controller.status = None
+    order = no_cast_buffer
+    cc.media_controller.play_media.side_effect = lambda *a, **k: order.append("cast")
+    a, b, c, d = _cast_env(cc, request)
+    with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
+        cast_direct.play(GROUP_ID, "Kitchen group")
+    assert order[:4] == ["start", "reset", "ready", "cast"]
+
+
+def test_buffer_hands_a_new_reader_what_it_kept():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=10)
+    buf.add(b"0123456789abcdef")             # only the last 10 bytes are kept
+    chunk, pos = buf.read_from(buf.oldest())
+    assert chunk == b"89abcdef"              # from a whole 4-byte sample frame
+    buf.add(b"WXYZ")
+    chunk, pos = buf.read_from(pos)
+    assert chunk == b"WXYZ"
+
+
+def test_wav_header_describes_cd_audio_with_no_end():
+    import struct
+    from spotifactory.cast_buffer import wav_header
+    h = wav_header()
+    assert h[:4] == b"RIFF" and h[8:12] == b"WAVE" and len(h) == 44
+    channels, rate, byte_rate, align, bits = struct.unpack("<HIIHH", h[22:36])
+    assert (channels, rate, byte_rate, align, bits) == (2, 44100, 176400, 4, 16)
+
+
+def test_buffer_reset_waits_for_new_audio():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=4)
+    buf.add(b"oldold!!")
+    buf.reset()
+    assert not buf.wait_for(4, timeout=0.05)
+    buf.add(b"new!")
+    assert buf.wait_for(4, timeout=0.05)
+    chunk, _ = buf.read_from(buf.oldest())
+    assert chunk == b"new!"
+
+
+def test_a_reader_left_behind_by_reset_follows_new_audio():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=4)
+    buf.add(b"old!")
+    _, pos = buf.read_from(buf.oldest())
+    buf.reset()
+    buf.add(b"new!")
+    chunk, _ = buf.read_from(pos)
+    assert chunk == b"new!"
+
+
+def test_reset_mid_frame_keeps_the_samples_lined_up():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=100)
+    buf.add(b"LLRRll")                 # a frame and a half
+    buf.reset()
+    buf.add(b"rrLLRR")                 # the rest of that frame, then a new one
+    chunk, _ = buf.read_from(buf.oldest())
+    assert chunk == b"llrrLLRR"
+
+
+def test_stop_asks_a_new_connection_for_the_speakers_state_first():
+    from types import SimpleNamespace
+    from spotifactory import cast_direct
+    mc = MagicMock()
+    mc.status = SimpleNamespace(player_state="UNKNOWN")
+    mc.update_status.side_effect = lambda: setattr(mc, "status", SimpleNamespace(player_state="PLAYING"))
+    cast_direct.stop_media(mc)
+    mc.stop.assert_called_once()
+
+
+def test_cast_connects_where_the_speaker_was_and_only_then_searches(env):
+    from spotifactory import cast_direct
+    cast_direct._addresses.clear()
+    calls = []
+
+    def connect(host, port, uuid, name=""):
+        calls.append(host)
+        if host == "192.168.86.40":
+            raise OSError("no answer")
+        return MagicMock()
+    with patch.object(cast_direct, "_connect", side_effect=connect), \
+         patch.object(cast_direct, "discover",
+                      return_value=[{"uuid": GROUP_ID.split(":", 3)[3], "host": "192.168.86.41",
+                                     "port": 32187}]) as found:
+        cast_direct._connect_quickly(GROUP_ID, "Kitchen group")
+        assert calls == ["192.168.86.40", "192.168.86.41"] and found.called
+        found.reset_mock()
+        cast_direct._connect_quickly(GROUP_ID, "Kitchen group")   # remembered
+        assert calls[-1] == "192.168.86.41" and not found.called

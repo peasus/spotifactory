@@ -79,9 +79,31 @@ speakers to use, for people setting up a box, is on the
   change in Google Home moves the Spotify slider too. AirPlay volumes still
   stack (Spotify's, then the speaker's).
 
+## Cast head start (`cast_buffer.py`)
+
+Casting OwnTone's live `/stream.mp3`, a Chromecast Audio on a friend's mesh
+wifi buffered ~20 s before making a sound: it won't play smoothly until it
+holds ~8.6 s of audio. Given less up front (2-4 s, MP3 or WAV) it played that,
+then stalled until it had ~8.6 s (a 4-18 s gap a moment into the song, on
+about 1 start in 5 with WAV, every time with MP3). The box can only make
+audio in real time, so it waits for 9 s of the *new* audio and hands it over
+at once: the box records the `spotifactory_network` sink's monitor (`parec`)
+and serves it as an endless WAV on port 3690 (~1.4 Mbit/s). Measured
+2026-12-15 on that speaker: 15 of 15 starts and skips without a stall (one
+0.4 s blip), sound 0.4 s after the cast, a skip reaches the new song in ~9.5 s.
+
+**Pause and skip** (`cast_transport.py`): Soloist reports them within
+~0.1-0.3 s (`soloist ctl trace`). Pause stops the speaker (silent in ~0.05 s);
+resume, skip, "previous" and seeks stop it, forget the buffered audio and cast
+the new audio fresh. A track that ends by itself flows on in the same stream.
+
+AirPlay can't do any of this: OwnTone's AirPlay buffer is fixed at ~2 s, so a
+wifi outage longer than that skips (steady loss and jitter don't).
+
 ## Limits
 
-- Cast lags a few seconds (the stream is buffered); AirPlay about 2 seconds.
+- Cast starts about 9.5 seconds after a tag or skip (see the head start above;
+  pause is instant); AirPlay about 2 seconds.
 - The Spotify app shows "Playing on Spotifactory", not the speaker's name.
 - One speaker (or one Cast group) at a time.
 - AirPlay speakers that want a PIN or password (Apple TV, HomePods with access

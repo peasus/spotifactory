@@ -4,8 +4,9 @@ Spotify only lists a Cast speaker while one of its own apps is casting to it,
 so the box plays the music itself (Soloist, as for its Bluetooth speaker)
 and casts that audio:
 
-    Soloist -> PipeWire pipe sink -> OwnTone (owntone.py)
-              -> http://<box>:3689/stream.mp3 <- Cast speaker or group
+    Soloist -> PipeWire sink "spotifactory_network" (owntone.py)
+              (its monitor) -> head-start buffer (cast_buffer.py, WAV)
+              -> http://<box>:3690/stream.wav <- Cast speaker or group
                  (Google's standard media player, started with pychromecast)
 
 Speakers are found with a "legacy unicast" mDNS query: one sent from an
@@ -27,8 +28,6 @@ import uuid as uuidlib
 MDNS_ADDR = ("224.0.0.251", 5353)
 CAST_SERVICE = "_googlecast._tcp.local"
 ID_PREFIX = "cast:"
-STREAM_PORT = 3689              # OwnTone's HTTP port (deploy/owntone.conf)
-STREAM_PATH = "/stream.mp3"
 START_SECS = 20.0               # how long a speaker gets to start playing before one retry
 
 _PTR, _TXT, _SRV, _A = 12, 16, 33, 1
@@ -215,8 +214,9 @@ def parse_id(device_id: str) -> tuple[str, int, str]:
 
 
 # --- The stream ----------------------------------------------------------------
-# OwnTone serves whatever it's playing as MP3 at /stream.mp3, with no speaker
-# of its own selected; the box's audio reaches it through its pipe.
+# The box serves what it sends to network speakers as WAV (cast_buffer.py).
+# OwnTone still plays, with no speaker of its own selected, so its pipe keeps
+# draining.
 
 def _box_ip(towards: str) -> str:
     """This box's address on the speaker's network."""
@@ -229,7 +229,10 @@ def _box_ip(towards: str) -> str:
 
 
 def stream_url(host: str) -> str:
-    return f"http://{_box_ip(host)}:{STREAM_PORT}{STREAM_PATH}"
+    """The stream a speaker is given: the box's audio through the head-start
+    buffer (cast_buffer.py), so the speaker starts with seconds in hand."""
+    from spotifactory import cast_buffer
+    return cast_buffer.url(_box_ip(host))
 
 
 # --- Casting -------------------------------------------------------------------
@@ -252,28 +255,63 @@ def _resolve(device_id: str, name: str) -> tuple[str, int, str]:
     return host, port, uuid
 
 
-def play(device_id: str, name: str = "") -> None:
+_addresses: dict[str, tuple[str, int]] = {}     # uuid -> where it last answered
+
+
+def _connect_quickly(device_id: str, name: str):
+    """Connect where the speaker last answered (or its id says); only if that
+    fails look it up again, which takes ~9 s on a mesh network."""
+    host, port, uuid = parse_id(device_id)
+    host, port = _addresses.get(uuid, (host, port))
+    try:
+        cc = _connect(host, port, uuid, name)
+    except Exception as e:
+        print(f"[cast] {name or host}: not at {host} ({e}), looking for it", flush=True)
+        host, port, uuid = _resolve(device_id, name)
+        cc = _connect(host, port, uuid, name)
+    _addresses[uuid] = (host, port)
+    return cc, host
+
+
+def play(device_id: str, name: str = "", fresh: bool = False) -> None:
     """Have the Cast speaker or group play the box's stream (if it isn't
-    already). OwnTone's player starts first, so the stream already carries
-    audio when the speaker connects: one that finds it empty gives up and
-    goes idle. A speaker that still isn't playing after START_SECS (slow
-    wifi: buffering took ~20 s at a friend's house) is asked once more."""
+    already). OwnTone's player starts first, so its pipe keeps draining. A
+    speaker that still isn't playing after START_SECS is asked once more.
+
+    `fresh`: start over even if it's playing (a skip or a resume: the
+    speaker's buffered audio is old), stopping it first so it goes quiet at
+    once (cast_transport.py). The caller resets cast_buffer itself then."""
     from spotifactory import owntone
     if not owntone.route_audio():
         raise RuntimeError("couldn't route audio to OwnTone")
+    from spotifactory import cast_buffer
     owntone.deselect_all()                 # OwnTone's own speakers stay quiet
     owntone.play()
-    host, port, uuid = _resolve(device_id, name)
-    cc = _connect(host, port, uuid, name)
+    cast_buffer.start()
+    # The head start (new audio only, not the end of whatever played before)
+    # fills while the speaker is reached. For a fresh start the caller reset
+    # it the moment the skip happened.
+    if not fresh:
+        cast_buffer.reset()
+    cc, host = _connect_quickly(device_id, name)
     try:
         url = stream_url(host)
         mc = cc.media_controller
+        if fresh:
+            stop_media(mc)
         for attempt in (1, 2):
-            if _playing(mc, url):
+            if not fresh and _playing(mc, url):
                 break
+            fresh = False
+            if attempt > 1:
+                cast_buffer.reset()
+            if not cast_buffer.wait_ready():
+                print("[cast] the box's audio is slow to arrive; casting anyway", flush=True)
             print(f"[cast] {name or host}: playing {url}"
                   + (" (again)" if attempt > 1 else ""), flush=True)
-            mc.play_media(url, "audio/mpeg", stream_type="LIVE", title="Spotifactory")
+            # A new address each time, so the speaker loads it anew.
+            mc.play_media(f"{url}?t={int(time.time() * 1000)}", cast_buffer.CONTENT_TYPE, stream_type="LIVE",
+                           title="Spotifactory")
             mc.block_until_active(timeout=10)
             if _wait_until_playing(mc, url, START_SECS):
                 break
@@ -284,9 +322,30 @@ def play(device_id: str, name: str = "") -> None:
     owntone.play()
 
 
+def stop_media(mc, wait: float = 1.0) -> None:
+    """Silence the speaker now (~0.05 s), without waiting out its buffer. On
+    a connection just made the speaker's state isn't known yet (UNKNOWN), so
+    it's asked first."""
+    try:
+        deadline = time.monotonic() + wait
+        if not mc.status or mc.status.player_state in (None, "UNKNOWN"):
+            mc.update_status()
+            while (not mc.status or mc.status.player_state in (None, "UNKNOWN")) \
+                    and time.monotonic() < deadline:
+                time.sleep(0.05)
+        if mc.status and mc.status.player_state in ("PLAYING", "BUFFERING", "PAUSED"):
+            mc.stop()
+    except Exception as e:
+        print(f"[cast] stop: {e}", flush=True)
+
+
+def _same_stream(content_id, url: str) -> bool:
+    return str(content_id or "").split("?")[0] == url
+
+
 def _playing(mc, url: str) -> bool:
     status = mc.status
-    return bool(status and status.content_id == url
+    return bool(status and _same_stream(status.content_id, url)
                 and status.player_state in ("PLAYING", "BUFFERING"))
 
 
@@ -296,7 +355,7 @@ def _wait_until_playing(mc, url: str, secs: float) -> bool:
     deadline = time.monotonic() + secs
     while True:
         status = mc.status
-        if status and status.content_id == url and status.player_state == "PLAYING":
+        if status and _same_stream(status.content_id, url) and status.player_state == "PLAYING":
             return True
         if time.monotonic() >= deadline:
             return False
