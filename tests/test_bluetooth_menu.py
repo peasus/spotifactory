@@ -1,4 +1,4 @@
-"""Menu > Bluetooth: paired devices, their state, and what can be done."""
+"""Menu > Settings > Bluetooth Devices: paired devices, their state, and what can be done."""
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch

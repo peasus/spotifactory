@@ -101,7 +101,7 @@ class TestBtReconnectLoop:
 
 
     def test_lets_go_of_a_forgotten_speaker(self):
-        # Menu > Bluetooth > Forget clears the setting; the loop stops reconnecting.
+        # Menu > Settings > Bluetooth Devices > Forget clears the setting; the loop stops reconnecting.
         from spotifactory.startup import _bt_reconnect_loop
         with patch("spotifactory.hardware.bluetooth.is_connected", return_value=False) as conn, \
              patch("spotifactory.hardware.bluetooth.reconnect") as reconnect, \

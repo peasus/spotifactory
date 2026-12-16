@@ -1,5 +1,5 @@
 """Simple mode: the box's own Soloist player, no Spotify login
-(soloist_backend.py, spotify_public.py, Menu > Music Source)."""
+(soloist_backend.py, spotify_public.py, Menu > Settings > Music Source)."""
 from __future__ import annotations
 
 from unittest.mock import patch

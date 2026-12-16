@@ -13,7 +13,7 @@ The chosen one is kept in .env (settings.py) by its full row id, e.g.
 
 Beta (December 2026): streaming from the box to Cast and AirPlay skipped too
 often on beta testers' networks, so each is off until it's turned on in
-Menu > Speaker Types (speaker_types.py; older boxes: the
+Menu > Settings > Speaker Types (speaker_types.py; older boxes: the
 SPOTIFACTORY_NETWORK_SPEAKERS=1 line). A box that had one chosen goes back to
 its Bluetooth speaker at startup once its type is off.
 """

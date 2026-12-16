@@ -1,4 +1,4 @@
-"""Menu > Speaker Types (speaker_types.py, tasks/speaker_types)."""
+"""Menu > Settings > Speaker Types (speaker_types.py, tasks/speaker_types)."""
 from __future__ import annotations
 
 import os

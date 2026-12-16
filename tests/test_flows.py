@@ -397,7 +397,7 @@ class TestNoAppleMusicLinkOnTags:
 
 
 class TestWriteTagFromMenu:
-    """Menu > Write Tag: the tag to fix can stay on the reader."""
+    """Menu > Settings > Write Tag: the tag to fix can stay on the reader."""
 
     def test_offers_the_album_and_the_playlist_playing(self):
         from spotifactory.tasks.capture.steps import ChooseTagTargetStep
@@ -1248,7 +1248,7 @@ class TestHomeComesBackFromTheMenu:
 
 
 # ---------------------------------------------------------------------------
-# Menu > Film Left
+# Menu > Settings > Film Left
 # ---------------------------------------------------------------------------
 
 class TestFilmLeft:

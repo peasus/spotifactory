@@ -2,7 +2,7 @@
 
 Everything outside the service modules talks to music through here, never to
 spotify.py directly, so a box can be switched to another service in one
-place (MUSIC_BACKEND in .env, or Menu > Music Source):
+place (MUSIC_BACKEND in .env, or Menu > Settings > Music Source):
 
 * "spotify" (the default): Spotify's Web API through the owner's developer
   app (Connect Spotify), plus the box's own Soloist player. Plays on Spotify
@@ -128,7 +128,7 @@ def stop_tag() -> None:
 
 
 def start_tag(uri: str) -> None:
-    """Menu > Scan Tag: start `uri` on the usual speaker. Raises NoSpeakerError."""
+    """Start `uri` on the usual speaker (a tag placed on the home screen). Raises NoSpeakerError."""
     player().start_tag(uri)
 
 
@@ -188,7 +188,7 @@ def set_volume(percent: int) -> None:
 def list_speakers() -> list[dict]:
     """Speakers for Choose Speaker: dicts with id, name, is_active, is_restricted.
 
-    Only the types turned on in Menu > Speaker Types (speaker_types.py).
+    Only the types turned on in Menu > Settings > Speaker Types (speaker_types.py).
     Sonos rooms are added in every Spotify mode and played directly
     (sonos_direct.py). Each room's other entries are left out: its AirPlay
     one, and the one Spotify lists while it's playing Spotify (the Web API

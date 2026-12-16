@@ -46,7 +46,7 @@ class CapturePlaylistTask(Task):
 
 
 class WriteTagTask(Task):
-    """Menu > Write Tag: put what's playing on a tag, without printing."""
+    """Menu > Settings > Write Tag: put what's playing on a tag, without printing."""
     name = "write_tag"
     steps = [
         ("choose", ChooseTagTargetStep),

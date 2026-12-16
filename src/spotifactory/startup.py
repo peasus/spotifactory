@@ -110,7 +110,7 @@ def _bt_reconnect_loop() -> None:
     next pass if PipeWire wasn't reachable yet (e.g. early in boot).
 
     Follows the saved speaker (SPOTIFACTORY_SPEAKER_MAC) on every pass, so a
-    speaker paired, chosen or forgotten in Menu > Bluetooth takes effect
+    speaker paired, chosen or forgotten in Menu > Settings > Bluetooth Devices takes effect
     without a restart.
     """
     import os
