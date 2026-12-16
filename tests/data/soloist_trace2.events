@@ -1,0 +1,24 @@
+1797380495.860 {"type":"playback_state","status":"paused","position":{"position_ms":28421,"timestamp_ms":1797380495827,"speed":0},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380497.857 {"type":"playback_changed","status":"playing"}
+1797380497.858 {"type":"playback_state","status":"playing","position":{"position_ms":28721,"timestamp_ms":1797380497856,"speed":1},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380497.858 {"type":"position_sync","position":{"position_ms":28722,"timestamp_ms":1797380497857,"speed":1}}
+1797380501.191 {"type":"playback_changed","status":"buffering"}
+1797380501.192 {"type":"playback_state","status":"buffering","position":{"position_ms":216877,"timestamp_ms":1797380501190,"speed":0},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380501.192 {"type":"position_sync","position":{"position_ms":216877,"timestamp_ms":1797380501191,"speed":0}}
+1797380501.267 {"type":"playback_changed","status":"playing"}
+1797380501.268 {"type":"playback_state","status":"playing","position":{"position_ms":216890,"timestamp_ms":1797380501266,"speed":1},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380501.268 {"type":"position_sync","position":{"position_ms":216891,"timestamp_ms":1797380501267,"speed":1}}
+1797380506.133 {"type":"position_sync","position":{"position_ms":221847,"timestamp_ms":1797380506131,"speed":1}}
+1797380506.165 {"type":"position_sync","position":{"position_ms":221879,"timestamp_ms":1797380506163,"speed":1}}
+1797380508.607 {"type":"position_sync","position":{"position_ms":224510,"timestamp_ms":1797380508605,"speed":1}}
+1797380508.639 {"type":"position_sync","position":{"position_ms":224541,"timestamp_ms":1797380508637,"speed":1}}
+1797380509.113 {"type":"track_changed","item":{"uri":"spotify:track:3h5T5JypYU7huFiVYhv1dr","decorations":{"identity":{"name":"BbY WOW"},"playback":{"duration_ms":225835}}}}
+1797380509.113 {"type":"playback_changed","status":"buffering"}
+1797380509.116 {"type":"playback_state","status":"buffering","position":{"position_ms":0,"timestamp_ms":1797380509114,"speed":0},"item":{"uri":"spotify:track:3h5T5JypYU7huFiVYhv1dr","decorations":{"identity":{"name":"BbY WOW"},"playback":{"duration_ms":225835}}}}
+1797380509.116 {"type":"position_sync","position":{"position_ms":0,"timestamp_ms":1797380509115,"speed":0}}
+1797380509.617 {"type":"playback_changed","status":"playing"}
+1797380509.617 {"type":"playback_state","status":"playing","position":{"position_ms":13,"timestamp_ms":1797380509616,"speed":1},"item":{"uri":"spotify:track:3h5T5JypYU7huFiVYhv1dr","decorations":{"identity":{"name":"BbY WOW"},"playback":{"duration_ms":225835}}}}
+1797380509.618 {"type":"position_sync","position":{"position_ms":13,"timestamp_ms":1797380509616,"speed":1}}
+1797380517.513 {"type":"playback_changed","status":"paused"}
+1797380517.514 {"type":"playback_state","status":"paused","position":{"position_ms":7661,"timestamp_ms":1797380517512,"speed":0},"item":{"uri":"spotify:track:3h5T5JypYU7huFiVYhv1dr","decorations":{"identity":{"name":"BbY WOW"},"playback":{"duration_ms":225835}}}}
+1797380517.514 {"type":"position_sync","position":{"position_ms":7661,"timestamp_ms":1797380517513,"speed":0}}

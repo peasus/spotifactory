@@ -1,0 +1,32 @@
+1797380402.332 {"type":"playback_state","status":"paused","position":{"position_ms":193092,"timestamp_ms":1797380402275,"speed":0},"item":{"uri":"spotify:track:3h5T5JypYU7huFiVYhv1dr","decorations":{"identity":{"name":"BbY WOW"},"playback":{"duration_ms":225835}}}}
+1797380404.379 {"type":"track_changed","item":{"uri":"spotify:track:0KZi2EIPlUGzm75Mcp9MGo","decorations":{"identity":{"name":"VOGUE"},"playback":{"duration_ms":187906}}}}
+1797380404.380 {"type":"playback_changed","status":"buffering"}
+1797380404.381 {"type":"playback_state","status":"buffering","position":{"position_ms":0,"timestamp_ms":1797380404379,"speed":0},"item":{"uri":"spotify:track:0KZi2EIPlUGzm75Mcp9MGo","decorations":{"identity":{"name":"VOGUE"},"playback":{"duration_ms":187906}}}}
+1797380404.381 {"type":"position_sync","position":{"position_ms":0,"timestamp_ms":1797380404380,"speed":0}}
+1797380404.505 {"type":"playback_changed","status":"playing"}
+1797380404.506 {"type":"playback_state","status":"playing","position":{"position_ms":5,"timestamp_ms":1797380404504,"speed":1},"item":{"uri":"spotify:track:0KZi2EIPlUGzm75Mcp9MGo","decorations":{"identity":{"name":"VOGUE"},"playback":{"duration_ms":187907}}}}
+1797380404.506 {"type":"position_sync","position":{"position_ms":6,"timestamp_ms":1797380404505,"speed":1}}
+1797380404.707 {"type":"position_sync","position":{"position_ms":202,"timestamp_ms":1797380404704,"speed":1}}
+1797380404.884 {"type":"position_sync","position":{"position_ms":563,"timestamp_ms":1797380404883,"speed":1}}
+1797380419.662 {"type":"playback_changed","status":"paused"}
+1797380419.662 {"type":"playback_state","status":"paused","position":{"position_ms":15047,"timestamp_ms":1797380419661,"speed":0},"item":{"uri":"spotify:track:0KZi2EIPlUGzm75Mcp9MGo","decorations":{"identity":{"name":"VOGUE"},"playback":{"duration_ms":187907}}}}
+1797380419.663 {"type":"position_sync","position":{"position_ms":15047,"timestamp_ms":1797380419662,"speed":0}}
+1797380424.526 {"type":"playback_changed","status":"playing"}
+1797380424.527 {"type":"playback_state","status":"playing","position":{"position_ms":15345,"timestamp_ms":1797380424525,"speed":1},"item":{"uri":"spotify:track:0KZi2EIPlUGzm75Mcp9MGo","decorations":{"identity":{"name":"VOGUE"},"playback":{"duration_ms":187907}}}}
+1797380424.527 {"type":"position_sync","position":{"position_ms":15345,"timestamp_ms":1797380424526,"speed":1}}
+1797380432.633 {"type":"track_changed","item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380432.633 {"type":"playback_changed","status":"buffering"}
+1797380432.636 {"type":"playback_state","status":"buffering","position":{"position_ms":0,"timestamp_ms":1797380432633,"speed":0},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380432.636 {"type":"position_sync","position":{"position_ms":0,"timestamp_ms":1797380432634,"speed":0}}
+1797380432.817 {"type":"playback_changed","status":"playing"}
+1797380432.818 {"type":"playback_state","status":"playing","position":{"position_ms":14,"timestamp_ms":1797380432816,"speed":1},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380432.818 {"type":"position_sync","position":{"position_ms":14,"timestamp_ms":1797380432817,"speed":1}}
+1797380440.748 {"type":"playback_changed","status":"buffering"}
+1797380440.748 {"type":"playback_state","status":"buffering","position":{"position_ms":0,"timestamp_ms":1797380440747,"speed":0},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380440.749 {"type":"position_sync","position":{"position_ms":0,"timestamp_ms":1797380440747,"speed":0}}
+1797380440.857 {"type":"playback_changed","status":"playing"}
+1797380440.858 {"type":"playback_state","status":"playing","position":{"position_ms":13,"timestamp_ms":1797380440856,"speed":1},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380440.858 {"type":"position_sync","position":{"position_ms":13,"timestamp_ms":1797380440857,"speed":1}}
+1797380469.352 {"type":"playback_changed","status":"paused"}
+1797380469.352 {"type":"playback_state","status":"paused","position":{"position_ms":28421,"timestamp_ms":1797380469351,"speed":0},"item":{"uri":"spotify:track:4HCOHRCSQelz2GPX8iTamO","decorations":{"identity":{"name":"Flower In A Hurricane"},"playback":{"duration_ms":224877}}}}
+1797380469.353 {"type":"position_sync","position":{"position_ms":28421,"timestamp_ms":1797380469351,"speed":0}}

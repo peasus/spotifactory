@@ -78,9 +78,21 @@ class Transport:
                 return RESTART
             return None
         if kind == "playback_state":
+            # The first one, sent on connecting, tells where a track already
+            # playing is. Later ones come with a position_sync of their own,
+            # which is where jumps are caught, so they don't move it.
             duration = _duration_ms(event.get("item"))
             if duration is not None:
-                self.duration_ms = duration     # a track already playing at start
+                self.duration_ms = duration
+            if self.status is None:
+                self.status = event.get("status")
+            pos = event.get("position")
+            if self.pos_ms is None and isinstance(pos, dict):
+                try:
+                    self.pos_ms, self.pos_at = int(pos["position_ms"]), now_ms
+                    self.speed = float(pos.get("speed", 0))
+                except (KeyError, TypeError, ValueError):
+                    pass
             return None
         if kind == "track_changed":
             position = self._position(now_ms)

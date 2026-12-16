@@ -107,3 +107,26 @@ def test_a_seek_while_paused_waits_for_play():
     _playing(t)
     assert t.feed(_status("paused"), 5_000) == STOP
     assert t.feed(_pos(100_000, speed=0), 6_000) is None
+
+
+def _replay(name):
+    """Actions for a `soloist ctl trace` recorded on a box (2026-12-15):
+    receive time in seconds, then the event."""
+    import pathlib
+    t, actions = Transport(), []
+    for line in (pathlib.Path(__file__).parent / "data" / name).read_text().splitlines():
+        stamp, _, rest = line.partition(" ")
+        action = t.feed(parse(rest), float(stamp) * 1000)
+        if action:
+            actions.append(action)
+    return actions
+
+
+def test_recorded_trace_play_pause_resume_next_previous():
+    # a new playlist (from paused), pause, resume, next, previous, pause
+    assert _replay("soloist_trace1.events") == [RESTART, STOP, RESTART, RESTART, RESTART, STOP]
+
+
+def test_recorded_trace_seek_then_track_ends_by_itself():
+    # play, seek to 8 s before the end, the track ends into the next, pause
+    assert _replay("soloist_trace2.events") == [RESTART, STOP]
