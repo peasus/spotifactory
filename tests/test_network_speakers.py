@@ -449,3 +449,34 @@ def test_reset_mid_frame_keeps_the_samples_lined_up():
     buf.add(b"rrLLRR")                 # the rest of that frame, then a new one
     chunk, _ = buf.read_from(buf.oldest())
     assert chunk == b"llrrLLRR"
+
+
+def test_stop_asks_a_new_connection_for_the_speakers_state_first():
+    from types import SimpleNamespace
+    from spotifactory import cast_direct
+    mc = MagicMock()
+    mc.status = SimpleNamespace(player_state="UNKNOWN")
+    mc.update_status.side_effect = lambda: setattr(mc, "status", SimpleNamespace(player_state="PLAYING"))
+    cast_direct.stop_media(mc)
+    mc.stop.assert_called_once()
+
+
+def test_cast_connects_where_the_speaker_was_and_only_then_searches(env):
+    from spotifactory import cast_direct
+    cast_direct._addresses.clear()
+    calls = []
+
+    def connect(host, port, uuid, name=""):
+        calls.append(host)
+        if host == "192.168.86.40":
+            raise OSError("no answer")
+        return MagicMock()
+    with patch.object(cast_direct, "_connect", side_effect=connect), \
+         patch.object(cast_direct, "discover",
+                      return_value=[{"uuid": GROUP_ID.split(":", 3)[3], "host": "192.168.86.41",
+                                     "port": 32187}]) as found:
+        cast_direct._connect_quickly(GROUP_ID, "Kitchen group")
+        assert calls == ["192.168.86.40", "192.168.86.41"] and found.called
+        found.reset_mock()
+        cast_direct._connect_quickly(GROUP_ID, "Kitchen group")   # remembered
+        assert calls[-1] == "192.168.86.41" and not found.called

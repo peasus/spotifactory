@@ -255,16 +255,32 @@ def _resolve(device_id: str, name: str) -> tuple[str, int, str]:
     return host, port, uuid
 
 
+_addresses: dict[str, tuple[str, int]] = {}     # uuid -> where it last answered
+
+
+def _connect_quickly(device_id: str, name: str):
+    """Connect where the speaker last answered (or its id says); only if that
+    fails look it up again, which takes ~9 s on a mesh network."""
+    host, port, uuid = parse_id(device_id)
+    host, port = _addresses.get(uuid, (host, port))
+    try:
+        cc = _connect(host, port, uuid, name)
+    except Exception as e:
+        print(f"[cast] {name or host}: not at {host} ({e}), looking for it", flush=True)
+        host, port, uuid = _resolve(device_id, name)
+        cc = _connect(host, port, uuid, name)
+    _addresses[uuid] = (host, port)
+    return cc, host
+
+
 def play(device_id: str, name: str = "", fresh: bool = False) -> None:
     """Have the Cast speaker or group play the box's stream (if it isn't
-    already). OwnTone's player starts first, so the stream already carries
-    audio when the speaker connects: one that finds it empty gives up and
-    goes idle. A speaker that still isn't playing after START_SECS (slow
-    wifi: buffering took ~20 s at a friend's house) is asked once more.
+    already). OwnTone's player starts first, so its pipe keeps draining. A
+    speaker that still isn't playing after START_SECS is asked once more.
 
     `fresh`: start over even if it's playing (a skip or a resume: the
     speaker's buffered audio is old), stopping it first so it goes quiet at
-    once (cast_transport.py)."""
+    once (cast_transport.py). The caller resets cast_buffer itself then."""
     from spotifactory import owntone
     if not owntone.route_audio():
         raise RuntimeError("couldn't route audio to OwnTone")
@@ -272,8 +288,12 @@ def play(device_id: str, name: str = "", fresh: bool = False) -> None:
     owntone.deselect_all()                 # OwnTone's own speakers stay quiet
     owntone.play()
     cast_buffer.start()
-    host, port, uuid = _resolve(device_id, name)
-    cc = _connect(host, port, uuid, name)
+    # The head start (new audio only, not the end of whatever played before)
+    # fills while the speaker is reached. For a fresh start the caller reset
+    # it the moment the skip happened.
+    if not fresh:
+        cast_buffer.reset()
+    cc, host = _connect_quickly(device_id, name)
     try:
         url = stream_url(host)
         mc = cc.media_controller
@@ -283,9 +303,8 @@ def play(device_id: str, name: str = "", fresh: bool = False) -> None:
             if not fresh and _playing(mc, url):
                 break
             fresh = False
-            # A head start of the new audio only (not the end of whatever
-            # played before), then the speaker gets it all at once.
-            cast_buffer.reset()
+            if attempt > 1:
+                cast_buffer.reset()
             if not cast_buffer.wait_ready():
                 print("[cast] the box's audio is slow to arrive; casting anyway", flush=True)
             print(f"[cast] {name or host}: playing {url}"
@@ -303,9 +322,17 @@ def play(device_id: str, name: str = "", fresh: bool = False) -> None:
     owntone.play()
 
 
-def stop_media(mc) -> None:
-    """Silence the speaker now (~0.05 s), without waiting out its buffer."""
+def stop_media(mc, wait: float = 1.0) -> None:
+    """Silence the speaker now (~0.05 s), without waiting out its buffer. On
+    a connection just made the speaker's state isn't known yet (UNKNOWN), so
+    it's asked first."""
     try:
+        deadline = time.monotonic() + wait
+        if not mc.status or mc.status.player_state in (None, "UNKNOWN"):
+            mc.update_status()
+            while (not mc.status or mc.status.player_state in (None, "UNKNOWN")) \
+                    and time.monotonic() < deadline:
+                time.sleep(0.05)
         if mc.status and mc.status.player_state in ("PLAYING", "BUFFERING", "PAUSED"):
             mc.stop()
     except Exception as e:

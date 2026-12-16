@@ -241,6 +241,13 @@ class _Follower:
                 print(f"[cast] {self.name}: stop: {e}", flush=True)
                 self._disconnect()
         elif action == cast_transport.RESTART:
+            from spotifactory import cast_buffer, cast_direct
+            cast_buffer.reset()                 # the new song's head start starts now
+            try:                                # quiet at once, on the open connection
+                cast_direct.stop_media(self._speaker().media_controller)
+            except Exception as e:
+                print(f"[cast] {self.name}: stop: {e}", flush=True)
+                self._disconnect()
             self._restart()
 
     def _restart(self) -> None:

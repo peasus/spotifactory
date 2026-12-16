@@ -9,7 +9,9 @@ def _track(ms):
 
 
 def _pos(ms, speed=1):
-    return {"type": "position_sync", "position_ms": ms, "timestamp_ms": 0, "speed": speed}
+    # As Soloist sends it: the values nested under "position".
+    return {"type": "position_sync",
+            "position": {"position_ms": ms, "timestamp_ms": 0, "speed": speed}}
 
 
 def _status(s):
@@ -59,7 +61,7 @@ def test_previous_restarting_the_track_and_seeks_cast_again():
     _playing(t)
     t.feed(_pos(15_000), 15_000)
     t.feed(_status("buffering"), 15_100)
-    assert t.feed(_pos(0), 15_100) == RESTART                  # "previous" 15 s in
+    assert t.feed(_pos(0, speed=0), 15_100) == RESTART         # "previous" 15 s in
     t.feed(_status("playing"), 15_300)
     assert t.feed(_pos(200_000), 20_000) == RESTART            # seek near the end
 
@@ -77,3 +79,31 @@ def test_regular_position_updates_change_nothing():
     _playing(t)
     for s in range(1, 60, 3):
         assert t.feed(_pos(s * 1000), s * 1000 + 40) is None
+
+
+def test_a_flat_position_is_read_too():
+    t = Transport()
+    _playing(t)
+    flat = {"type": "position_sync", "position_ms": 90_000, "speed": 1}
+    assert t.feed(flat, 10_000) == RESTART
+
+
+def test_track_already_playing_when_watching_starts_ends_by_itself():
+    t = Transport()
+    t.feed({"type": "playback_state", "status": "playing",
+            "item": {"decorations": {"playback": {"duration_ms": 200_000}}}}, 0)
+    t.feed(_pos(150_000), 0)
+    assert t.feed(_pos(199_500), 49_500) is None
+    assert t.feed(_track(180_000), 50_000) is None
+
+
+def test_without_knowing_the_old_track_a_change_is_taken_as_its_end():
+    t = Transport()
+    assert t.feed(_track(180_000), 0) is None
+
+
+def test_a_seek_while_paused_waits_for_play():
+    t = Transport()
+    _playing(t)
+    assert t.feed(_status("paused"), 5_000) == STOP
+    assert t.feed(_pos(100_000, speed=0), 6_000) is None

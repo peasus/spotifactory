@@ -77,25 +77,38 @@ class Transport:
                 self.stopped = False
                 return RESTART
             return None
+        if kind == "playback_state":
+            duration = _duration_ms(event.get("item"))
+            if duration is not None:
+                self.duration_ms = duration     # a track already playing at start
+            return None
         if kind == "track_changed":
             position = self._position(now_ms)
-            ended = (self.duration_ms is not None and position is not None
-                     and position >= self.duration_ms - _END_SLACK_MS)
+            # Not knowing where the old track was (the follower started part
+            # way through it) counts as it ending: a missed skip only means
+            # the new song comes after the speaker's buffer, while a wrong
+            # restart would silence an ordinary song change.
+            ended = (self.duration_ms is None or position is None
+                     or position >= self.duration_ms - _END_SLACK_MS)
             self.duration_ms = _duration_ms(event.get("item"))
             self.pos_ms, self.pos_at = 0, now_ms
             if ended or self.stopped:
                 return None         # ended by itself, or resuming will recast
             return RESTART
         if kind == "position_sync":
+            # Soloist nests them: {"position": {"position_ms", "timestamp_ms", "speed"}}
+            pos = event.get("position") if isinstance(event.get("position"), dict) else event
             try:
-                new = int(event["position_ms"])
-                speed = float(event.get("speed", 1))
+                new = int(pos["position_ms"])
+                speed = float(pos.get("speed", 1))
             except (KeyError, TypeError, ValueError):
                 return None
             expected = self._position(now_ms)
             self.pos_ms, self.pos_at, self.speed = new, now_ms, speed
+            # After a seek or "previous" the first position comes with speed 0
+            # (buffering), so any speed counts; a pause doesn't.
             if (expected is not None and abs(new - expected) > _JUMP_MS
-                    and not self.stopped and speed > 0):
-                return RESTART      # seek, or "previous" restarting the track
+                    and not self.stopped and self.status != "paused"):
+                return RESTART
             return None
         return None
