@@ -167,7 +167,7 @@ def _skip_tag_menu():
     return MenuDef("Skip the tag?", [
         ItemDef("No",  action="cancel"),
         ItemDef("Yes", action="confirm"),
-    ], visible_rows=2, subtitle="Menu > Write Tag later")
+    ], visible_rows=2, subtitle="Settings > Write Tag")
 
 
 def _overwrite_menu(has: str):

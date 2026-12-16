@@ -96,12 +96,12 @@ def test_what_the_player_still_needs(box, monkeypatch):
 
 def test_key_step_saves_the_key_from_the_setup_page(box):
     player_login, _, _ = box
-    from spotifactory.tasks.base import Done, TaskContext
+    from spotifactory.tasks.base import Continue, TaskContext
     from spotifactory.tasks.reauth.steps import SpeakerKeyStep
     ctx = TaskContext()
     ctx.data["key_session"] = ("https://relay.test", "abcd1234", "s" * 64)
     with patch("spotifactory.auth_server.poll_for_key", return_value={"key": KEY}) as poll:
-        assert isinstance(SpeakerKeyStep().run(ctx), Done)
+        assert SpeakerKeyStep().run(ctx) == Continue()      # on to the pick
     assert poll.call_args.args[:3] == ("https://relay.test", "abcd1234", "s" * 64)
     assert player_login.has_key()
 
@@ -144,10 +144,17 @@ def test_every_setup_flow_asks_for_the_key_then_the_pick():
     from spotifactory.tasks.music_source import UseSpotifyTask
     from spotifactory.tasks.reauth import FirstBootLoginTask, PlayerLoginTask, ReAuthTask
     from spotifactory.tasks.wifi_setup import WifiSetupTask
-    for task in (ReAuthTask, FirstBootLoginTask, UseSpotifyTask, WifiSetupTask):
+    for task in (ReAuthTask, UseSpotifyTask):          # from the menu: no pairing
         names = [n for n, _ in task.steps]
         assert names[-3:] == ["qr_auth", "speaker_key", "pick_speaker"], task
-    assert [n for n, _ in PlayerLoginTask.steps] == ["speaker_key", "pick_speaker"]
+    # First-time setup pairs a speaker and the printer before the pick, so the
+    # first song comes out of the new speaker.
+    setup = ["speaker_key", "pair_speaker", "speaker_scan", "speaker_pair", "speaker_done",
+             "pair_printer", "printer_find", "printer_pair", "printer_done", "pick_speaker"]
+    for task in (FirstBootLoginTask, WifiSetupTask):
+        names = [n for n, _ in task.steps]
+        assert names[-11:] == ["qr_auth", *setup], task
+    assert [n for n, _ in PlayerLoginTask.steps] == setup
 
 
 def test_key_poll_sends_the_secret_and_returns_the_key():

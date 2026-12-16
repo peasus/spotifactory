@@ -192,7 +192,7 @@ class WifiSetupStep(Step):
                 server.shutdown()
                 server.server_close()
             wifi.stop_hotspot()
-            self._say("WiFi setup failed", "Menu > Reboot", "to try again")
+            self._say("WiFi setup failed", "Settings > Power >", "Reboot to try again")
             self._cancel.wait(8.0)
             return Cancel()
 

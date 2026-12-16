@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 
-def _labels(menu="main"):
+def _labels(menu="settings"):
     from spotifactory.menu.catalog import MENUS
     return [i.label for i in MENUS[menu].items if i.shown()]
 

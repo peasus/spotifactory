@@ -1,7 +1,7 @@
-"""Menu > Music Source: switch between Spotify and Music Assistant.
+"""Menu > Settings > Music Source: switch between Spotify and Music Assistant.
 
 Whether Spotify also reaches Spotify Connect speakers (and so needs the
-Connect Spotify login) is set in Menu > Speaker Types, not here.
+Connect Spotify login) is set in Menu > Settings > Speaker Types, not here.
 
 Music Assistant is for advanced users who run their own Music Assistant
 server. Setting it up shows a QR code for a small page served by the box on

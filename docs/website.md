@@ -15,9 +15,9 @@ WiFi setup page.
 ## Setup guide and sheet
 
 `site/setup.html` walks through the box's buttons, the **Spotifactory** setup
-WiFi, the Spotify QR code (Connect Spotify, then the speaker key on the
-same page and picking the box in the Spotify app), pairing the printer and a speaker, the first
-photo, and troubleshooting. Its screen images (`site/img/setup-*.png`) are
+WiFi, the speaker key, the guided Pair Speaker and Pair Printer steps,
+picking the box in the Spotify app, the menu (Main Menu and Settings), the
+first photo, and troubleshooting. Its screen images (`site/img/setup-*.png`) are
 drawn with the app's own render code, with the Spotify QR codes scrambled so
 they don't open dead links; redo them if those screens change.
 
@@ -92,8 +92,8 @@ Ink `#191414` and avocado chartreuse `#A9C23F` (on light backgrounds
 
 ## Setup guide and printable sheet
 
-`site/setup.html` is the end-user setup guide (WiFi, Connect Spotify and the
-speaker key, printer, Bluetooth speaker). Its screen pictures (`site/img/setup-*.png`)
+`site/setup.html` is the end-user setup guide (WiFi, the speaker key,
+Bluetooth speaker, printer, picking the box in Spotify, the menu). Its screen pictures (`site/img/setup-*.png`)
 are drawn with the app's own `Runner` render code, so re-render them when
 those screens change. `site/setup-sheet.pdf` is the one-page version to put
 in the box; edit `docs/setup-sheet/sheet.html` and run

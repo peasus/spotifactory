@@ -163,8 +163,40 @@ def _pty_session(commands: list[str], read_duration: float = 0.0) -> str:
     return "".join(output_parts)
 
 
-def scan_devices(timeout: int = 10) -> list[dict]:
-    """Scan for nearby Bluetooth devices actively advertising right now."""
+# Bluetooth Class of Device: major class Audio/Video (0x04), and its minor
+# classes that are something to listen on (not a microphone, TV or camera).
+_AV_MAJOR = 0x04
+_AV_LISTEN_MINORS = {1, 2, 5, 6, 7, 8, 10}   # headset, hands-free, loudspeaker,
+#                                             headphones, portable, car, HiFi
+
+
+def is_audio_info(info: str) -> bool:
+    """Whether `bluetoothctl info` output describes a speaker or headphones:
+    an audio icon, an Audio Sink profile, or an audio Class of Device."""
+    if re.search(r"^\s*Icon: audio-", info, re.M) or "Audio Sink" in info:
+        return True
+    m = re.search(r"^\s*Class: (0x[0-9A-Fa-f]+)", info, re.M)
+    if m:
+        cod = int(m.group(1), 16)
+        return (cod >> 8) & 0x1F == _AV_MAJOR and (cod >> 2) & 0x3F in _AV_LISTEN_MINORS
+    return False
+
+
+def _info(mac: str) -> str:
+    try:
+        return subprocess.run(["bluetoothctl", "info", mac],
+                              capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def scan_devices(timeout: int = 10, until=None, details: bool = False) -> list[dict]:
+    """Scan for nearby Bluetooth devices actively advertising right now.
+
+    until: called with each name as it's found; the scan stops early once it
+    returns True (Pair Printer stops at the first INSTAX).
+    details: also say whether each one is a speaker ("audio"), for Pair Speaker.
+    """
     master_fd, slave_fd = pty.openpty()
     proc = subprocess.Popen(
         ["bluetoothctl"],
@@ -214,6 +246,8 @@ def scan_devices(timeout: int = 10) -> list[dict]:
                     name = m.group(2).strip()
                     if name:
                         found[mac] = name
+                        if until is not None and until(name):
+                            deadline = time.monotonic()      # got what we came for
                 # Beacons advertise Connectable: no — exclude them regardless of name.
                 # Classic BT devices (speakers etc.) don't emit this property at all,
                 # so we only exclude on an explicit no rather than requiring yes.
@@ -238,14 +272,19 @@ def scan_devices(timeout: int = 10) -> list[dict]:
         except OSError:
             pass
 
-    # For MACs with no resolved name yet, query bluetoothctl info
+    # For MACs with no resolved name yet (and for every one, with details),
+    # query bluetoothctl info
+    audio: dict[str, bool] = {}
     for mac in list(found):
+        if mac in non_connectable:
+            continue
+        if not details and _is_real_name(found[mac], mac):
+            continue
+        info = _info(mac)
+        if details:
+            audio[mac] = is_audio_info(info)
         if not _is_real_name(found[mac], mac):
-            result = subprocess.run(
-                ["bluetoothctl", "info", mac],
-                capture_output=True, text=True, timeout=5,
-            )
-            for line in result.stdout.splitlines():
+            for line in info.splitlines():
                 m = re.search(r"Name: (.+)", line)
                 if m:
                     candidate = m.group(1).strip()
@@ -253,11 +292,15 @@ def scan_devices(timeout: int = 10) -> list[dict]:
                         found[mac] = candidate
                     break
 
-    return [
-        {"mac": mac, "name": name}
-        for mac, name in found.items()
-        if _is_real_name(name, mac) and mac not in non_connectable
-    ]
+    devices = []
+    for mac, name in found.items():
+        if not _is_real_name(name, mac) or mac in non_connectable:
+            continue
+        device = {"mac": mac, "name": name}
+        if details:
+            device["audio"] = audio.get(mac, False)
+        devices.append(device)
+    return devices
 
 
 def pair_and_configure(mac: str, connect: bool = True) -> None:
@@ -434,7 +477,7 @@ def paired_devices() -> list[dict]:
             "mac": mac,
             "name": name,
             "connected": "Connected: yes" in info,
-            "audio": "Audio Sink" in info,
+            "audio": is_audio_info(info),
         })
     return devices
 

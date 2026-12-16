@@ -41,14 +41,21 @@ which also comes as a one-page sheet to print and put in the box
   Which speakers work, and how well tested each is, is in the setup guide's
   [supported speakers](https://spotifactory.com/setup#speakers) list.
 - **Print Album / Print Playlist** prints the current artwork on a paired
-  **Instax Square Link** and then writes the tag. **Film Left** asks the
+  **Instax Square Link** and then writes the tag. **Settings > Film Left** asks the
   printer how many shots are left in the pack (and its battery). Instax Mini
   Link and Wide Link printers work too: the square art is fitted to their film
   with white bands instead of being stretched (the stand is sized for Square
   prints). Set `INSTAX_PRINT_UPSIDE_DOWN=1` in `.env` if your printer prints
   upside down (reported for the Mini Link 3).
-- **Bluetooth** lists paired devices (speaker, printer, which is connected),
-  connects or forgets them, and pairs new ones.
+- **Pair Speaker** lists only speakers and headphones in range (the printer,
+  phones and TVs are behind "Not listed? All"); **Pair Printer** finds the
+  Instax by itself and pairs it, no list. First-run setup asks for both after
+  the speaker key, each with Skip, and skips one the box already has.
+- The main menu is the everyday things (Print Album, Print Playlist, Choose
+  Speaker, Pair Speaker, Pair Printer); the rest is under **Settings**: Film
+  Left, Speaker Types, Music Source, Connect Spotify / Set Up Speaker, WiFi
+  Setup, **Bluetooth Devices** (paired devices, which is connected, connect or
+  forget them), Check for Updates, Write Tag, and Power (reboot or shut down).
 - First-run setup needs no keyboard:
   - **WiFi:** with no known network the box opens its own open hotspot,
     **Spotifactory**, and shows a QR code to join it. Phones then open the setup
@@ -130,7 +137,7 @@ it comes back.
 ### Simple mode (no developer app)
 
 `MUSIC_BACKEND=soloist` in `deploy/provision.env` (or turning Spotify Connect
-off in **Menu > Speaker Types** on the box) runs everything through the box's own Soloist
+off in **Menu > Settings > Speaker Types** on the box) runs everything through the box's own Soloist
 player: tags, buttons, the screen, Print Album and Print Playlist. There's no
 Spotify developer app and no Connect Spotify login, so new owners don't count
 toward the app's 5 users. Setup is WiFi, the speaker key, then picking
@@ -139,13 +146,13 @@ Spotifactory once in the Spotify app.
 It plays on the box's Bluetooth speaker, Sonos rooms (played directly) and,
 in beta, Cast and AirPlay speakers. Spotify Connect speakers (Echos, Alexa
 groups, TVs) need `MUSIC_BACKEND=spotify`: tick Spotify Connect in
-**Menu > Speaker Types** and the box shows the Connect Spotify sign-in. During a playlist Soloist doesn't report each track's artist and
+**Menu > Settings > Speaker Types** and the box shows the Connect Spotify sign-in. During a playlist Soloist doesn't report each track's artist and
 album or the playlist's cover, so the box reads them from Spotify's public
 pages (`spotify_public.py`, no login).
 
 ### Speaker Types
 
-**Menu > Speaker Types** picks which kinds of speaker Choose Speaker lists:
+**Menu > Settings > Speaker Types** picks which kinds of speaker Choose Speaker lists:
 Bluetooth, Sonos, Spotify Connect, AirPlay (beta) and Cast (beta). It's kept
 in `.env` as `SPOTIFACTORY_SPEAKER_TYPES` (e.g. `bluetooth,sonos`). New boxes
 list Bluetooth only; Sonos turns itself on the first time the box finds one,
@@ -158,7 +165,7 @@ hidden in Music Assistant mode, whose speakers come from the server.
 
 Not yet tried against a real Music Assistant server. If you run your own
 [Music Assistant](https://music-assistant.io) server,
-**Menu > Music Source > Music Assistant** switches the box over to it. The box
+**Menu > Settings > Music Source > Music Assistant** switches the box over to it. The box
 shows a QR code for a page it serves on your network (port 8080), where you
 enter the server address and a long-lived access token (made under your user profile in Music
 Assistant). After that nothing on the box talks to Spotify:
