@@ -188,21 +188,21 @@ def set_volume(percent: int) -> None:
 def list_speakers() -> list[dict]:
     """Speakers for Choose Speaker: dicts with id, name, is_active, is_restricted.
 
+    Only the types turned on in Menu > Speaker Types (speaker_types.py).
     Sonos rooms are added in every Spotify mode and played directly
     (sonos_direct.py). Each room's other entries are left out: its AirPlay
     one, and the one Spotify lists while it's playing Spotify (the Web API
     can't start a Sonos)."""
+    from spotifactory import speaker_types
     devices = current().list_speakers()
     if name() == MUSIC_ASSISTANT:
         return devices
-    from spotifactory import sonos_direct
-    try:
-        rooms = sonos_direct.speakers()
-    except Exception as e:
-        print(f"[speaker] Sonos discovery failed: {e}", flush=True)
-        return devices
+    if not speaker_types.is_on(speaker_types.BLUETOOTH):
+        devices = [d for d in devices if not _is_box_player(d)]
+    rooms = _sonos_rooms()
     if not rooms:
         return devices
+    from spotifactory import sonos_direct
     room_names = {r["name"].strip().lower() for r in rooms}
     if sonos_direct.chosen() is not None:
         devices = [dict(d, is_active=False) for d in devices]
@@ -210,6 +210,32 @@ def list_speakers() -> list[dict]:
             if (d.get("name") or "").strip().lower() not in room_names
             or str(d.get("id", "")).startswith(sonos_direct.ID_PREFIX)]
     return kept + rooms
+
+
+def _is_box_player(device: dict) -> bool:
+    """The box's own player (Soloist, on its Bluetooth speaker)."""
+    from spotifactory import soloist_backend
+    if device.get("id") == soloist_backend.BOX_SPEAKER_ID:
+        return True
+    return (device.get("name") or "").strip().lower().startswith("spotifactory")
+
+
+def _sonos_rooms() -> list[dict]:
+    """Sonos rooms, if Sonos is on in Speaker Types. Until someone turns
+    Sonos on or off there, the box looks anyway and turns it on when it
+    finds one, since a Sonos needs no setup."""
+    from spotifactory import sonos_direct, speaker_types
+    on = speaker_types.is_on(speaker_types.SONOS)
+    if not on and not speaker_types.sonos_auto_eligible():
+        return []
+    try:
+        rooms = sonos_direct.speakers()
+    except Exception as e:
+        print(f"[speaker] Sonos discovery failed: {e}", flush=True)
+        return []
+    if rooms and not on:
+        speaker_types.auto_enable_sonos()
+    return rooms
 
 
 def choose_speaker(device: dict) -> None:

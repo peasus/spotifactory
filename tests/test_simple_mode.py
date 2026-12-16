@@ -211,7 +211,8 @@ def test_menu_shows_connect_spotify_only_in_full_mode(monkeypatch):
     main = {i.label: i for i in MENUS["main"].items}
     monkeypatch.setenv("MUSIC_BACKEND", "soloist")
     assert not main["Connect Spotify"].shown() and main["Print Playlist"].shown()
-    assert "Spotify Simple" in [i.label for i in MENUS["music_source"].items]
+    assert [i.label for i in MENUS["music_source"].items][:2] == ["Spotify", "Music Assistant"]
+    assert main["Speaker Types"].shown()
     monkeypatch.setenv("MUSIC_BACKEND", "spotify")
     assert main["Connect Spotify"].shown() and main["Print Playlist"].shown()
     monkeypatch.setenv("MUSIC_BACKEND", "music_assistant")
@@ -226,20 +227,21 @@ def test_simple_mode_setup_skips_the_spotify_login(monkeypatch):
     assert isinstance(QRAuthStep().run(None), Continue)
 
 
-def test_switching_to_simple_saves_the_mode(monkeypatch, tmp_path):
+def test_music_source_spotify_without_connect_goes_back_to_simple(monkeypatch, tmp_path):
     from spotifactory.tasks.base import Continue, Done, TaskContext
-    from spotifactory.tasks.music_source.steps import UseSimpleStep
+    from spotifactory.tasks.music_source.steps import UseSpotifyStep
     env_file = tmp_path / ".env"
-    env_file.write_text("MUSIC_BACKEND=spotify\n")
-    monkeypatch.setenv("MUSIC_BACKEND", "spotify")      # save_setting sets it too; undone after
+    env_file.write_text("MUSIC_BACKEND=music_assistant\n")
+    monkeypatch.setenv("MUSIC_BACKEND", "music_assistant")   # save_setting sets it too; undone after
+    monkeypatch.setenv("SPOTIFACTORY_SPEAKER_TYPES", "bluetooth,sonos")
     monkeypatch.setattr("spotifactory.settings.env_path", lambda: str(env_file))
     monkeypatch.setattr("spotifactory.services.apply", lambda name: None)
     ctx = TaskContext(dry_run=False)
     with patch("spotifactory.player_login.needs_setup", return_value="key"):
-        assert isinstance(UseSimpleStep().run(ctx), Continue)      # on to the speaker key
+        assert isinstance(UseSpotifyStep().run(ctx), Continue)      # on to the speaker key
     assert "MUSIC_BACKEND='soloist'" in env_file.read_text()
     with patch("spotifactory.player_login.needs_setup", return_value=None):
-        assert isinstance(UseSimpleStep().run(ctx), Done)
+        assert isinstance(UseSpotifyStep().run(ctx), Done)
 
 
 def test_album_tag_starts_its_album_while_a_playlist_plays_one_of_its_tracks(soloist):

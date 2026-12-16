@@ -384,7 +384,7 @@ class TestSetupPage:
              patch("spotifactory.services.apply"), \
              patch("spotifactory.tasks.base.time.sleep"):
             assert isinstance(step.run(TaskContext(dry_run=False)), Done)
-        save.assert_called_once_with("MUSIC_BACKEND", "music_assistant")
+        save.assert_any_call("MUSIC_BACKEND", "music_assistant")
 
     def test_back_to_spotify_logs_in_if_needed(self):
         from spotifactory.tasks.base import Continue
