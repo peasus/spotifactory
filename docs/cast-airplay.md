@@ -81,20 +81,29 @@ speakers to use, for people setting up a box, is on the
 
 ## Cast head start (`cast_buffer.py`)
 
-OwnTone's `/stream.mp3` is live, so a speaker that connects gets audio only as
-fast as it plays. A Chromecast Audio on a friend's mesh wifi then buffered for
-~20 s before making a sound and ran ~24 s behind. The box now serves the stream
-itself on port 3690, keeping the last 8 s: casting waits for 8 s of the *new*
-audio, then the speaker gets it all at once. Measured 2026-12-15: sound in 2.5 s
-after the cast (about 10 s after the tag), and with a 2 s wifi outage every 30 s
-the speaker's buffer never fell below 4.4 s (the live stream came up 6.8 s
-short). AirPlay can't do this: OwnTone's AirPlay buffer is fixed at ~2 s, so a
-wifi outage longer than that skips.
+Casting OwnTone's live `/stream.mp3`, a Chromecast Audio on a friend's mesh
+wifi buffered ~20 s before making a sound. Handing it audio up front fixes
+that, but with MP3 it wanted ~8 s: with less it played the head start, then
+stalled 3-18 s mid-song. With uncompressed PCM a 3 s head start was enough.
+So for Cast the box records the `spotifactory_network` sink's monitor
+(`parec`), keeps the last 3 s, and serves an endless WAV on port 3690
+(~1.4 Mbit/s). Casting waits for 3 s of the *new* audio, then the speaker
+gets it at once. Measured 2026-12-15 on that speaker: 8 of 9 starts and
+skips played straight through, a skip reached the new song in ~3.5 s, no
+gaps once playing.
+
+**Pause and skip** (`cast_transport.py`): Soloist reports them within
+~0.1-0.3 s (`soloist ctl trace`). Pause stops the speaker (silent in ~0.05 s);
+resume, skip, "previous" and seeks stop it, forget the buffered audio and cast
+the new audio fresh. A track that ends by itself flows on in the same stream.
+
+AirPlay can't do any of this: OwnTone's AirPlay buffer is fixed at ~2 s, so a
+wifi outage longer than that skips (steady loss and jitter don't).
 
 ## Limits
 
-- Cast starts about 10 seconds after a tag (the speaker is handed an 8 s head
-  start, see below); AirPlay about 2 seconds.
+- Cast starts about 3.5 seconds after a tag or skip (see the head start above);
+  AirPlay about 2 seconds.
 - The Spotify app shows "Playing on Spotifactory", not the speaker's name.
 - One speaker (or one Cast group) at a time.
 - AirPlay speakers that want a PIN or password (Apple TV, HomePods with access

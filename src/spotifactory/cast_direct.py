@@ -4,9 +4,9 @@ Spotify only lists a Cast speaker while one of its own apps is casting to it,
 so the box plays the music itself (Soloist, as for its Bluetooth speaker)
 and casts that audio:
 
-    Soloist -> PipeWire pipe sink -> OwnTone (owntone.py)
-              -> http://<box>:3689/stream.mp3 -> head-start buffer (cast_buffer.py)
-              -> http://<box>:3690/stream.mp3 <- Cast speaker or group
+    Soloist -> PipeWire sink "spotifactory_network" (owntone.py)
+              (its monitor) -> head-start buffer (cast_buffer.py, WAV)
+              -> http://<box>:3690/stream.wav <- Cast speaker or group
                  (Google's standard media player, started with pychromecast)
 
 Speakers are found with a "legacy unicast" mDNS query: one sent from an
@@ -28,8 +28,6 @@ import uuid as uuidlib
 MDNS_ADDR = ("224.0.0.251", 5353)
 CAST_SERVICE = "_googlecast._tcp.local"
 ID_PREFIX = "cast:"
-STREAM_PORT = 3689              # OwnTone's HTTP port (deploy/owntone.conf)
-STREAM_PATH = "/stream.mp3"
 START_SECS = 20.0               # how long a speaker gets to start playing before one retry
 
 _PTR, _TXT, _SRV, _A = 12, 16, 33, 1
@@ -216,8 +214,9 @@ def parse_id(device_id: str) -> tuple[str, int, str]:
 
 
 # --- The stream ----------------------------------------------------------------
-# OwnTone serves whatever it's playing as MP3 at /stream.mp3, with no speaker
-# of its own selected; the box's audio reaches it through its pipe.
+# The box serves what it sends to network speakers as WAV (cast_buffer.py).
+# OwnTone still plays, with no speaker of its own selected, so its pipe keeps
+# draining.
 
 def _box_ip(towards: str) -> str:
     """This box's address on the speaker's network."""
@@ -230,8 +229,8 @@ def _box_ip(towards: str) -> str:
 
 
 def stream_url(host: str) -> str:
-    """The stream a speaker is given: OwnTone's, through the head-start
-    buffer (cast_buffer.py) so the speaker starts with seconds in hand."""
+    """The stream a speaker is given: the box's audio through the head-start
+    buffer (cast_buffer.py), so the speaker starts with seconds in hand."""
     from spotifactory import cast_buffer
     return cast_buffer.url(_box_ip(host))
 
@@ -288,10 +287,11 @@ def play(device_id: str, name: str = "", fresh: bool = False) -> None:
             # played before), then the speaker gets it all at once.
             cast_buffer.reset()
             if not cast_buffer.wait_ready():
-                print("[cast] OwnTone's stream is slow to fill; casting anyway", flush=True)
+                print("[cast] the box's audio is slow to arrive; casting anyway", flush=True)
             print(f"[cast] {name or host}: playing {url}"
                   + (" (again)" if attempt > 1 else ""), flush=True)
-            mc.play_media(url, "audio/mpeg", stream_type="LIVE", title="Spotifactory")
+            mc.play_media(url, cast_buffer.CONTENT_TYPE, stream_type="LIVE",
+                           title="Spotifactory")
             mc.block_until_active(timeout=10)
             if _wait_until_playing(mc, url, START_SECS):
                 break

@@ -1,49 +1,52 @@
-"""A head start for Cast speakers: OwnTone's MP3 stream, served with the
-last few seconds already in hand.
+"""A head start for Cast speakers: the box's audio as an endless WAV
+stream, served with the last few seconds already in hand.
 
-OwnTone's /stream.mp3 is live: a speaker that connects gets audio only as fast
-as it's played. A Chromecast Audio at a friend's house then sat buffering for
-~20 s before making a sound, and ran ~24 s behind the box (2026-12-15). With
-8 s of audio handed over at once it played in 2.5 s, ~10 s behind, and rode
-out wifi stalls: with a 2 s outage every 30 s its buffer never fell below
-4.4 s, where the live stream came up 6.8 s short.
+Casting OwnTone's live MP3 stream, a Chromecast Audio at a friend's house
+sat buffering for ~20 s before making a sound (2026-12-15). Handing it the
+audio up front helps, but with MP3 it wanted ~8 s: with less it played the
+head start, then stalled 3-18 s to fill its own buffer. With uncompressed
+PCM (WAV) a 3 s head start was enough: 8 of 9 starts and skips played
+straight through, a skip reached the new song in ~3.5 s, and nothing
+stalled once playing. WAV takes ~1.4 Mbit/s of wifi instead of 0.19.
 
-    OwnTone http://localhost:3689/stream.mp3 -> this (keeps HEAD_START_SECS)
-        -> http://<box>:3690/stream.mp3 <- Cast speaker
+    Soloist -> PipeWire sink "spotifactory_network" -> its monitor
+        -> parec -> this (keeps HEAD_START_SECS)
+        -> http://<box>:3690/stream.wav <- Cast speaker
 
 reset() forgets what's kept, so a new song isn't preceded by the tail of the
 old one; wait_ready() then waits until HEAD_START_SECS of new audio are in.
 """
 from __future__ import annotations
 
-import os
 import socket
+import struct
+import subprocess
 import threading
 import time
-import urllib.error
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 3690
-PATH = "/stream.mp3"
-HEAD_START_SECS = 8.0
-BYTES_PER_SEC = 192_000 // 8    # OwnTone's default MP3 bit rate (deploy/owntone.conf)
-_UPSTREAM = "http://localhost:3689/stream.mp3"
+PATH = "/stream.wav"
+CONTENT_TYPE = "audio/wav"
+HEAD_START_SECS = 3.0
+RATE, CHANNELS, SAMPLE_BYTES = 44100, 2, 2
+FRAME = CHANNELS * SAMPLE_BYTES                 # bytes per sample frame
+BYTES_PER_SEC = RATE * FRAME
 _CHUNK = 4096
 
 
-def _frame_start(data: bytes | bytearray, start: int) -> int:
-    """The first MPEG audio frame sync at or after `start` (so a speaker that
-    joins part way through gets whole frames), or `start` if none."""
-    i = start
-    while 0 <= i < len(data) - 1:
-        i = data.find(b"\xff", i)
-        if i < 0 or i >= len(data) - 1:
-            break
-        if data[i + 1] & 0xE0 == 0xE0:
-            return i
-        i += 1
-    return start
+def wav_header() -> bytes:
+    """A WAV header for a stream with no end (sizes at their maximum)."""
+    endless = 0xFFFFFFFF
+    return (b"RIFF" + struct.pack("<I", endless) + b"WAVE"
+            + b"fmt " + struct.pack("<IHHIIHH", 16, 1, CHANNELS, RATE,
+                                    BYTES_PER_SEC, FRAME, SAMPLE_BYTES * 8)
+            + b"data" + struct.pack("<I", endless - 36))
+
+
+def _align(pos: int) -> int:
+    """`pos` moved on to the next whole sample frame (so left stays left)."""
+    return -(-pos // FRAME) * FRAME
 
 
 class StreamBuffer:
@@ -73,8 +76,9 @@ class StreamBuffer:
 
     def reset(self) -> None:
         with self.cond:
-            self.start += len(self.data)
-            self.data = bytearray()
+            partial = self.end % FRAME          # keep a half-written sample frame
+            self.start = self.end - partial
+            self.data = self.data[len(self.data) - partial:]
             self.since_reset = 0
 
     def wait_for(self, nbytes: int, timeout: float) -> bool:
@@ -88,20 +92,20 @@ class StreamBuffer:
             return True
 
     def oldest(self) -> int:
-        """Where a new reader starts: the oldest whole frame kept."""
+        """Where a new reader starts: the oldest whole sample frame kept."""
         with self.cond:
-            return self.start + _frame_start(self.data, 0)
+            return _align(self.start)
 
     def read_from(self, pos: int, timeout: float = 5.0) -> tuple[bytes, int]:
         """Bytes from `pos` on (waiting for some), and the next position. A
         reader that fell behind what's kept skips ahead to the oldest frame."""
         with self.cond:
             if pos < self.start:
-                pos = self.start + _frame_start(self.data, 0)
+                pos = _align(self.start)
             if pos >= self.end:
                 self.cond.wait_for(lambda: self.end > pos, timeout)
                 if pos < self.start:            # reset() while waiting
-                    pos = self.start + _frame_start(self.data, 0)
+                    pos = _align(self.start)
             chunk = bytes(self.data[pos - self.start:])
             return chunk, pos + len(chunk)
 
@@ -111,23 +115,30 @@ _lock = threading.Lock()
 _server: ThreadingHTTPServer | None = None
 
 
-def _upstream_url() -> str:
-    return os.environ.get("SPOTIFACTORY_OWNTONE_URL", "http://localhost:3689").rstrip("/") + PATH
+def _source() -> list[str]:
+    from spotifactory import owntone
+    return ["parec", f"--device={owntone.SINK}.monitor", "--raw",
+            "--format=s16le", f"--rate={RATE}", f"--channels={CHANNELS}",
+            "--latency-msec=100"]
 
 
 def _pull() -> None:
-    """Read OwnTone's stream for good, reconnecting when it ends (OwnTone
-    restarted, or closed it while stopped)."""
+    """Record what the box sends to network speakers, for good, starting
+    again if the recorder stops (PipeWire restarted, or the sink was
+    reloaded)."""
     while True:
         try:
-            with urllib.request.urlopen(_upstream_url(), timeout=30) as resp:
-                while True:
-                    chunk = resp.read1(_CHUNK) if hasattr(resp, "read1") else resp.read(_CHUNK)
-                    if not chunk:
-                        break
-                    _buffer.add(chunk)
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            print(f"[cast-buffer] OwnTone stream: {e}", flush=True)
+            proc = subprocess.Popen(_source(), stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL)
+            assert proc.stdout is not None
+            while True:
+                chunk = proc.stdout.read1(_CHUNK)
+                if not chunk:
+                    break
+                _buffer.add(chunk)
+            proc.wait()
+        except OSError as e:
+            print(f"[cast-buffer] recorder: {e}", flush=True)
         time.sleep(1.0)
 
 
@@ -137,12 +148,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         self.send_response(200)
-        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Content-Type", CONTENT_TYPE)
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
         pos = _buffer.oldest()
         try:
+            self.wfile.write(wav_header())
             while True:
                 chunk, pos = _buffer.read_from(pos)
                 if chunk:
@@ -165,7 +177,7 @@ def start() -> None:
         threading.Thread(target=server.serve_forever, name="cast-buffer", daemon=True).start()
         threading.Thread(target=_pull, name="cast-buffer-pull", daemon=True).start()
         _server = server
-        print(f"[cast-buffer] serving OwnTone's stream on :{PORT} with "
+        print(f"[cast-buffer] serving the box's audio (WAV) on :{PORT} with "
               f"{HEAD_START_SECS:.0f} s head start", flush=True)
 
 

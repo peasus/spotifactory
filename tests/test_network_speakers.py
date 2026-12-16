@@ -193,7 +193,7 @@ def test_cast_play_routes_audio_and_starts_owntone(env):
     assert pactl.default == owntone.SINK and pactl.moved == [owntone.SINK]
     assert ("PUT", "/api/outputs/set", {"outputs": []}) in calls    # OwnTone's speakers stay off
     url = cc.media_controller.play_media.call_args[0][0]
-    assert url == "http://192.168.86.229:3690/stream.mp3"
+    assert url == "http://192.168.86.229:3690/stream.wav"
     assert calls[-1] == ("PUT", "/api/player/play", None)
     # OwnTone plays before the speaker is told to fetch the stream, so it isn't empty.
     first_play = calls.index(("PUT", "/api/player/play", None))
@@ -232,7 +232,7 @@ def test_cast_play_leaves_a_speaker_already_playing_the_stream(env):
     from spotifactory import cast_direct
     request, _ = _api()
     cc = MagicMock()
-    cc.media_controller.status.content_id = "http://192.168.86.229:3690/stream.mp3"
+    cc.media_controller.status.content_id = "http://192.168.86.229:3690/stream.wav"
     cc.media_controller.status.player_state = "PLAYING"
     a, b, c, d = _cast_env(cc, request)
     with a, b, c, d, patch("spotifactory.audio_route.pactl", FakePactl()):
@@ -401,27 +401,27 @@ def test_cast_waits_for_a_head_start_of_new_audio(env, no_cast_buffer):
 def test_buffer_hands_a_new_reader_what_it_kept():
     from spotifactory.cast_buffer import StreamBuffer
     buf = StreamBuffer(keep=10)
-    buf.add(b"\x00\x00\xff\xfbabcdefghijkl")    # only the last 10 bytes are kept
-    pos = buf.oldest()
+    buf.add(b"0123456789abcdef")             # only the last 10 bytes are kept
+    chunk, pos = buf.read_from(buf.oldest())
+    assert chunk == b"89abcdef"              # from a whole 4-byte sample frame
+    buf.add(b"WXYZ")
     chunk, pos = buf.read_from(pos)
-    assert chunk == b"cdefghijkl"                # no frame sync kept: from the oldest byte
-    buf.add(b"\xff\xfbXY")
-    chunk, pos = buf.read_from(pos)
-    assert chunk == b"\xff\xfbXY"
+    assert chunk == b"WXYZ"
 
 
-def test_buffer_new_reader_starts_on_a_frame():
-    from spotifactory.cast_buffer import StreamBuffer
-    buf = StreamBuffer(keep=100)
-    buf.add(b"junk\xff\xfbframe")
-    chunk, _ = buf.read_from(buf.oldest())
-    assert chunk == b"\xff\xfbframe"
+def test_wav_header_describes_cd_audio_with_no_end():
+    import struct
+    from spotifactory.cast_buffer import wav_header
+    h = wav_header()
+    assert h[:4] == b"RIFF" and h[8:12] == b"WAVE" and len(h) == 44
+    channels, rate, byte_rate, align, bits = struct.unpack("<HIIHH", h[22:36])
+    assert (channels, rate, byte_rate, align, bits) == (2, 44100, 176400, 4, 16)
 
 
 def test_buffer_reset_waits_for_new_audio():
     from spotifactory.cast_buffer import StreamBuffer
     buf = StreamBuffer(keep=4)
-    buf.add(b"oldold")
+    buf.add(b"oldold!!")
     buf.reset()
     assert not buf.wait_for(4, timeout=0.05)
     buf.add(b"new!")
@@ -439,3 +439,13 @@ def test_a_reader_left_behind_by_reset_follows_new_audio():
     buf.add(b"new!")
     chunk, _ = buf.read_from(pos)
     assert chunk == b"new!"
+
+
+def test_reset_mid_frame_keeps_the_samples_lined_up():
+    from spotifactory.cast_buffer import StreamBuffer
+    buf = StreamBuffer(keep=100)
+    buf.add(b"LLRRll")                 # a frame and a half
+    buf.reset()
+    buf.add(b"rrLLRR")                 # the rest of that frame, then a new one
+    chunk, _ = buf.read_from(buf.oldest())
+    assert chunk == b"llrrLLRR"
