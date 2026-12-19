@@ -528,10 +528,15 @@ def play_tag(uri: str) -> TagPlay:
         # that album.
         ctx_uri, alb_uri = get_current_context()
         in_context = ctx_uri == uri or _autoplay_after(uri, ctx_uri, alb_uri)
-        _last_tag_uri = uri
+        # Forget the last tag until this one has actually started: a play that
+        # fails (an idle Echo's 404) mustn't make later placements resume
+        # whatever that speaker happens to be playing.
+        _last_tag_uri = None
 
         def _play(device_id: str, restricted: bool | None = None) -> None:
+            global _last_tag_uri
             start_playback(device_id, None if in_context else uri, restricted=restricted)
+            _last_tag_uri = uri
 
         verb = "resume" if in_context else "start"
 
@@ -624,9 +629,10 @@ def stop_tag() -> None:
 def start_tag(uri: str) -> None:
     global _last_tag_uri
     from spotifactory.backend import NoSpeakerError
-    _last_tag_uri = uri
+    _last_tag_uri = None
     try:
         start_playback(get_playback_device_id(), uri)
+        _last_tag_uri = uri
     except spotipy.SpotifyException as e:
         if "device" in str(e).lower() or "restricted" in str(e).lower():
             raise NoSpeakerError(str(e)) from e

@@ -308,7 +308,7 @@ def get_now_playing(include_paused: bool = False) -> NowPlayingInfo | None:
 _last_tag_uri: str | None = None
 
 
-def _in_context(state: dict, uri: str) -> bool:
+def _in_context(state: dict, uri: str, last: str | None = None) -> bool:
     """`uri` (an album or playlist) is what Soloist has loaded, or it's the
     last tag and Soloist is on the autoplay after it. The current track being
     on the album isn't enough: it may be playing from a playlist."""
@@ -316,7 +316,7 @@ def _in_context(state: dict, uri: str) -> bool:
     if context == uri:
         return True
     loaded = bool((state.get("item") or {}).get("uri"))
-    return uri == _last_tag_uri and loaded and not context.startswith("spotify:album:")
+    return uri == last and loaded and not context.startswith("spotify:album:")
 
 
 _HOLD_SECS = 4.0
@@ -354,10 +354,11 @@ def _start(uri: str | None) -> None:
     """Make the box the playing device, then play `uri` (None: resume)."""
     global _last_tag_uri
     state = get_state()
+    last, _last_tag_uri = _last_tag_uri, None   # set again only once it plays
     if not state.get("is_active"):
         hold_volume(_volume(state))
         _command("activate")
-    if uri and not _in_context(state, uri):
+    if uri and not _in_context(state, uri, last):
         _command("play", uri=uri)
     else:
         resume()

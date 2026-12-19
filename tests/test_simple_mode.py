@@ -261,6 +261,14 @@ def test_last_tag_carries_on_with_the_autoplay_after_it(soloist):
     assert ("play", {"uri": "spotify:album:other"}) in soloist.sent
 
 
+def test_failed_play_is_not_remembered_as_last_tag(soloist, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("soloist gone")
+    monkeypatch.setattr(sb, "_command", boom)
+    assert sb.play_tag("spotify:album:a1").message == ("Couldn't play", "try again")
+    assert sb._last_tag_uri is None
+
+
 def test_state_is_never_one_behind(monkeypatch):
     """Soloist sends a playback_state on connecting and on changes, unasked;
     those must not be taken for the answer to a later get_state."""
