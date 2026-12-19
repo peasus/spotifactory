@@ -168,6 +168,24 @@ class TestSpotifyPlayTag:
         spotify._last_tag_uri = None    # e.g. the box restarted
         assert self._play(spotify, None, "spotify:album:b", "spotify:album:a") == "spotify:album:a"
 
+    def test_failed_play_is_not_remembered_as_last_tag(self):
+        """Chosen Echo was asleep (404): the tag never played, so putting it
+        back later on another speaker playing something unrelated must start
+        the album, not resume what that speaker had on."""
+        import spotipy
+        from spotifactory import spotify
+        spotify._last_tag_uri = None
+        chosen = spotify.ChosenDevice("echo", "Downstairs")
+        err = spotipy.SpotifyException(404, -1, "Device not found")
+        with patch.object(spotify, "get_current_context", return_value=(None, None)), \
+             patch.object(spotify, "get_active_device", return_value=chosen), \
+             patch.object(spotify, "resolve_chosen_device", return_value="echo"), \
+             patch.object(spotify, "start_playback", side_effect=err):
+            assert spotify.play_tag("spotify:album:a").message == ("Downstairs", "not responding")
+        assert spotify._last_tag_uri is None
+        assert self._play(spotify, None, "spotify:album:santa", "spotify:album:a") == "spotify:album:a"
+        assert spotify._last_tag_uri == "spotify:album:a"
+
     def test_chosen_speaker_not_listed(self):
         from spotifactory import spotify
         chosen = spotify.ChosenDevice("echo", "Kitchen Echo")
