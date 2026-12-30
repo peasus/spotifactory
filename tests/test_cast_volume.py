@@ -84,6 +84,37 @@ def test_spotify_volume_moves_the_speaker_once():
     cc.set_volume.assert_called_once_with(0.4)
 
 
+def test_speakers_echo_of_our_change_isnt_sent_back_to_spotify():
+    # pychromecast tells status listeners about the new volume before
+    # set_volume returns. Taken for a change in Google Home, that echo sent
+    # every Spotify volume straight back to Soloist, and a quick run of them
+    # (a slider drag) went round between the two for good, the speaker's
+    # volume jumping every half second.
+    f, cc = _follower()
+    f._sent = 30
+    cc.set_volume.side_effect = lambda level: f.new_cast_status(
+        SimpleNamespace(volume_level=level))
+    with patch.object(cast_volume, "_set_soloist_volume") as soloist:
+        for percent in (28, 23, 7, 33, 18):
+            f._to_speaker(percent)
+        f._stopped.wait(0.2)            # Soloist would be told on its own thread
+    soloist.assert_not_called()
+    assert [c.args[0] for c in cc.set_volume.call_args_list] == [0.28, 0.23, 0.07, 0.33, 0.18]
+    assert f._sent == 18
+
+
+def test_a_volume_the_speaker_didnt_take_is_sent_again():
+    f, cc = _follower()
+    f._sent = 30
+    cc.set_volume.side_effect = [OSError("speaker went away"), None]
+    f._to_speaker(40)
+    assert f._sent == 30                # still what the speaker last had
+    f._cc = cc                          # connected again
+    f._to_speaker(40)
+    assert cc.set_volume.call_count == 2
+    assert f._sent == 40
+
+
 def test_google_home_change_moves_the_spotify_slider():
     f, _ = _follower()
     f._sent = 40

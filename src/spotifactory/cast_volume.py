@@ -204,10 +204,14 @@ class _Follower:
     def _to_speaker(self, percent: int) -> None:
         if self._sent is not None and abs(percent - self._sent) <= _TOLERANCE:
             return
+        # Noted before it's sent: pychromecast tells new_cast_status about the
+        # new volume before set_volume returns, and that echo must look like
+        # ours, not a change in Google Home to send back to Soloist.
+        before, self._sent = self._sent, percent
         try:
             self._speaker().set_volume(percent / 100)
-            self._sent = percent
         except Exception as e:
+            self._sent = before
             print(f"[cast-volume] {self.name}: {e}", flush=True)
             self._disconnect()
 
