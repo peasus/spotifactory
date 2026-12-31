@@ -15,8 +15,10 @@ from __future__ import annotations
 import re
 import socket
 import subprocess
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 AP_CONNECTION = "spotifactory-setup"     # our hotspot's NetworkManager profile
@@ -53,6 +55,13 @@ def has_internet(timeout: float = 3.0) -> bool:
         except OSError:
             continue
     return False
+
+
+def online(limit: float = 10.0) -> bool:
+    """has_internet() with a limit on the whole check: without WiFi, looking
+    up a name can take minutes to fail."""
+    from spotifactory.time_limit import within
+    return within(limit, has_internet, False)
 
 
 def wait_for_internet(seconds: float) -> bool:
@@ -269,6 +278,69 @@ def try_saved_networks(seconds: float = 30.0) -> bool:
     _nmcli("dev", "wifi", "rescan", "ifname", IFACE, check=False, timeout=20)
     _nmcli("dev", "connect", IFACE, check=False, timeout=40)
     return wait_for_internet(seconds)
+
+
+# NetworkManager's device states (NMDeviceState) this module cares about.
+DISCONNECTED = 30
+CONNECTED = 100
+
+
+def device_state() -> int | None:
+    """NetworkManager's state for the WiFi radio. None if it can't say."""
+    try:
+        out = _nmcli("-g", "GENERAL.STATE", "dev", "show", IFACE, timeout=15)
+        return int(out.split()[0])              # "100 (connected)"
+    except (subprocess.SubprocessError, OSError, ValueError, IndexError):
+        return None
+
+
+_setup = threading.Event()
+
+
+@contextmanager
+def setup_session():
+    """While WiFi setup has the radio (its hotspot, scans and joins), nothing
+    else should start a connection."""
+    _setup.set()
+    try:
+        yield
+    finally:
+        _setup.clear()
+
+
+def setup_running() -> bool:
+    return _setup.is_set()
+
+
+def _saved_newest_first() -> list[str]:
+    """Saved WiFi profiles, the one used most recently first."""
+    names = saved_wifi()
+
+    def last_used(name: str) -> int:
+        try:
+            return int(_nmcli("-g", "connection.timestamp", "con", "show", name, timeout=15))
+        except (subprocess.SubprocessError, OSError, ValueError):
+            return 0
+    return sorted(names, key=last_used, reverse=True)
+
+
+def rejoin_saved() -> bool:
+    """Start the saved connections by name until one works. Unlike waiting for
+    NetworkManager, this also works after it decided the password is wrong."""
+    for name in _saved_newest_first():
+        if setup_running():
+            return False
+        try:
+            r = subprocess.run(["nmcli", "--wait", "45", "con", "up", name],
+                               capture_output=True, text=True, timeout=60)
+        except (subprocess.SubprocessError, OSError) as e:
+            print(f"[wifi] rejoining {name}: {e}", flush=True)
+            continue
+        if r.returncode == 0:
+            print(f"[wifi] rejoined {name}", flush=True)
+            return True
+        print(f"[wifi] rejoining {name} failed: {r.stderr.strip()}", flush=True)
+    return False
 
 
 def wifi_qr_payload() -> str:

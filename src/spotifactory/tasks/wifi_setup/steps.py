@@ -183,7 +183,19 @@ class WifiSetupStep(Step):
             self._show_qr()
             self._cancel.wait()
             return Cancel()
+        with wifi.setup_session():
+            if not self._run_setup():
+                return Cancel()
+        self._say("WiFi connected!")
+        time.sleep(2.0)
+        from spotifactory import backend
+        if backend.is_music_assistant() or backend.has_login():
+            return Done()
+        return Continue()                     # on to the Spotify login
 
+    def _run_setup(self) -> bool:
+        """The hotspot and page, until the box is online (True) or setup is
+        left or fails (False)."""
         self._say("Starting WiFi", "setup...")
         self._rescan()
         server = self._serve()
@@ -194,7 +206,7 @@ class WifiSetupStep(Step):
             wifi.stop_hotspot()
             self._say("WiFi setup failed", "Settings > Power >", "Reboot to try again")
             self._cancel.wait(8.0)
-            return Cancel()
+            return False
 
         connected = False
         last_retry = time.monotonic()
@@ -231,11 +243,4 @@ class WifiSetupStep(Step):
                 # Leaving setup from the menu: let a saved network come back.
                 wifi.try_saved_networks(seconds=1.0)
 
-        if not connected:
-            return Cancel()
-        self._say("WiFi connected!")
-        time.sleep(2.0)
-        from spotifactory import backend
-        if backend.is_music_assistant() or backend.has_login():
-            return Done()
-        return Continue()                     # on to the Spotify login
+        return connected

@@ -85,7 +85,10 @@ class ToggleStep(Step):
         self.status = "Saving..."
         if kind == st.CONNECT:
             if on:
-                from spotifactory import spotify
+                from spotifactory import spotify, wifi
+                if not wifi.online():
+                    self.show_for("No internet", 3.0)
+                    return Continue("list")
                 if not spotify.has_login():
                     return Continue("qr_auth")       # sign in first, then switch
                 _connect_on()

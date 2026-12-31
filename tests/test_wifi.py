@@ -159,3 +159,91 @@ class TestSetupStep:
         assert isinstance(step.outcome, Cancel)
         up.assert_called_once()
         down.assert_called()
+
+
+class TestWatchdog:
+    """The saved WiFi is rejoined after NetworkManager gave up on it (one bad
+    handshake left a box offline for 44 hours)."""
+
+    def _checks(self, state, times, setup=False):
+        from spotifactory import wifi_watchdog
+        dog, clock = wifi_watchdog.Watchdog(), {"now": 0.0}
+        tried = []
+        with patch.object(wifi, "device_state", side_effect=lambda: state(clock["now"])), \
+             patch.object(wifi, "setup_running", return_value=setup), \
+             patch.object(wifi, "rejoin_saved", side_effect=lambda: tried.append(clock["now"])), \
+             patch.object(wifi_watchdog.time, "monotonic", side_effect=lambda: clock["now"]):
+            for t in times:
+                clock["now"] = float(t)
+                dog.check(clock["now"])
+        return tried
+
+    def test_retries_while_down_backing_off(self):
+        tried = self._checks(lambda t: wifi.DISCONNECTED, range(0, 1200, 30))
+        assert tried == [90, 150, 270, 510, 990]
+
+    def test_leaves_short_drops_and_a_busy_networkmanager_alone(self):
+        assert self._checks(lambda t: 30 if t < 60 else 100, range(0, 600, 30)) == []
+        assert self._checks(lambda t: 50, range(0, 600, 30)) == []       # connecting
+        assert self._checks(lambda t: None, range(0, 600, 30)) == []     # no nmcli
+
+    def test_a_new_drop_waits_again(self):
+        assert self._checks(lambda t: 100 if 100 <= t < 200 else 30, range(0, 330, 30)) == [90, 300]
+
+    def test_keeps_out_of_wifi_setup(self):
+        assert self._checks(lambda t: 30, range(0, 600, 30), setup=True) == []
+
+    def test_state_is_read_from_nmcli(self):
+        with patch("spotifactory.wifi.subprocess.run", return_value=_cp(out="30 (disconnected)\n")):
+            assert wifi.device_state() == wifi.DISCONNECTED
+        with patch("spotifactory.wifi.subprocess.run", side_effect=FileNotFoundError):
+            assert wifi.device_state() is None
+
+    def test_rejoin_tries_the_last_used_first_until_one_works(self):
+        ups = []
+
+        def run(cmd, **kw):
+            if cmd[-2:] == ["con", "show"]:
+                return _cp(out="old:802-11-wireless\nnew:802-11-wireless\n"
+                               "spotifactory-setup:802-11-wireless\n")
+            if "connection.timestamp" in cmd:
+                return _cp(out={"old": "100", "new": "200"}[cmd[-1]])
+            if "up" in cmd:
+                ups.append(cmd[-1])
+                return _cp(0 if cmd[-1] == "old" else 4, err="Error: not found")
+            raise AssertionError(cmd)
+
+        with patch("spotifactory.wifi.subprocess.run", side_effect=run):
+            assert wifi.rejoin_saved() is True
+        assert ups == ["new", "old"]
+
+    def test_setup_session_is_seen_and_always_ends(self):
+        try:
+            with wifi.setup_session():
+                assert wifi.setup_running()
+                raise RuntimeError
+        except RuntimeError:
+            pass
+        assert not wifi.setup_running()
+
+
+def test_online_gives_up_on_a_stuck_lookup():
+    stuck = threading.Event()
+    with patch.object(wifi, "has_internet", side_effect=stuck.wait):
+        started = time.monotonic()
+        assert wifi.online(limit=0.1) is False
+        assert time.monotonic() - started < 1.0
+    stuck.set()
+
+
+def test_switching_to_spotify_offline_says_so_instead_of_hanging():
+    from spotifactory.tasks.base import Done, TaskContext
+    from spotifactory.tasks.music_source.steps import UseSpotifyStep
+    step = UseSpotifyStep()
+    with patch.object(wifi, "online", return_value=False), \
+         patch("spotifactory.services.apply"), patch("spotifactory.settings.save_setting"), \
+         patch("spotifactory.spotify.has_login", side_effect=AssertionError("asked Spotify")), \
+         patch.object(step, "show_for") as show:
+        assert isinstance(step.run(TaskContext(dry_run=False)), Done)
+    show.assert_called_once_with("No internet", 4.0)
+    assert step.artist == "Check your WiFi"
