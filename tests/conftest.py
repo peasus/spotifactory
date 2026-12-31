@@ -7,6 +7,8 @@ without error.
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 for _mod in [
     "board", "digitalio", "busio", "adafruit_ssd1306",
     "RPi", "RPi.GPIO",
@@ -14,3 +16,11 @@ for _mod in [
     "luma.oled", "luma.oled.device",
 ]:
     sys.modules.setdefault(_mod, MagicMock())
+
+
+@pytest.fixture(autouse=True)
+def _no_real_wifi_checks(request, monkeypatch):
+    """Tests run as if online, without asking the network or watching WiFi."""
+    if request.node.name != "test_online_gives_up_on_a_stuck_lookup":
+        monkeypatch.setattr("spotifactory.wifi.online", lambda limit=10.0: True)
+    monkeypatch.setattr("spotifactory.wifi_watchdog.start", lambda: None)

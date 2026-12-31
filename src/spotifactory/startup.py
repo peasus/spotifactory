@@ -198,6 +198,9 @@ def main() -> None:
         from spotifactory import skip_guard
         skip_guard.start()             # pause Soloist if tracks start skipping in a loop
 
+    from spotifactory import wifi_watchdog
+    wifi_watchdog.start()              # rejoin the saved WiFi if it stays down
+
     # ---------------------------------------------------------- Bluetooth
     import os as _os
     _mac = _os.environ.get("SPOTIFACTORY_SPEAKER_MAC", "").strip()

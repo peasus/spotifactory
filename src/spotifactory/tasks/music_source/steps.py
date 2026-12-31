@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from spotifactory.tasks.base import Continue, Done, Step, StepOutcome, TaskContext
 
 SETUP_PORT = 8080
+_LOGIN_CHECK_SECS = 20.0        # a slow answer from Spotify; without a limit it could wait for minutes
 _DEFAULT_SERVER = "http://homeassistant.local:8095"
 
 
@@ -56,8 +57,9 @@ class UseSpotifyStep(Step):
     (Connect only), the speaker key, picking the box in the Spotify app."""
 
     def run(self, ctx: TaskContext) -> StepOutcome:
-        from spotifactory import backend, player_login, services, speaker_types, spotify
+        from spotifactory import backend, player_login, services, speaker_types, spotify, wifi
         from spotifactory.settings import save_setting
+        from spotifactory.time_limit import within
         self.status = "Switching..."
         chosen = speaker_types.spotify_backend()
         if not ctx.dry_run:
@@ -65,8 +67,13 @@ class UseSpotifyStep(Step):
             services.apply(chosen)
         if ctx.dry_run:
             ready = True
+        elif not wifi.online():
+            # Switched all the same; what's left (signing in) needs internet.
+            self.artist = "Check your WiFi"
+            self.show_for("No internet", 4.0)
+            return Done()
         elif chosen == backend.SPOTIFY:
-            ready = spotify.has_login()
+            ready = within(_LOGIN_CHECK_SECS, spotify.has_login, False)
         else:
             ready = player_login.needs_setup(settle_secs=3.0) is None
         if ready:
